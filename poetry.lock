@@ -725,6 +725,22 @@ files = [
 colorama = {version = "*", markers = "platform_system == \"Windows\""}
 
 [[package]]
+name = "cluey"
+version = "0.2.1"
+description = "Build clever, class-based command line apps with minimal boilerplate."
+optional = false
+python-versions = "<4.0,>=3.10"
+groups = ["main"]
+files = [
+    {file = "cluey-0.2.1-py3-none-any.whl", hash = "sha256:5c934ac0863e126a55902fcc6858f4207cb6b0023f99769cf43839fe77021fe0"},
+    {file = "cluey-0.2.1.tar.gz", hash = "sha256:e2d6c2369902c2b561e3ad5d4ad35f71de7cd3fb05809fb4285fa76e2b8f749f"},
+]
+
+[package.dependencies]
+rich = ">=10.16.1"
+typer = ">=0.4.0"
+
+[[package]]
 name = "cmaes"
 version = "0.11.1"
 description = "Lightweight Covariance Matrix Adaptation Evolution Strategy (CMA-ES) implementation for Python 3."
@@ -1319,6 +1335,21 @@ files = [
 [package.extras]
 docs = ["Sphinx", "furo"]
 test = ["objgraph", "psutil"]
+
+[[package]]
+name = "grokadamw"
+version = "0.1.2"
+description = "GrokAdamW optimizer for PyTorch"
+optional = false
+python-versions = ">=3.7"
+groups = ["main"]
+files = [
+    {file = "grokadamw-0.1.2-py3-none-any.whl", hash = "sha256:a7f0b6e3d5f9875d72dcab465004a44837c5656cbae6112cd682157bcee08f1a"},
+    {file = "grokadamw-0.1.2.tar.gz", hash = "sha256:dbd7b983712fe5c2b372dfd69153fa1621803e6c4aa94564b6f2e9eef5a33290"},
+]
+
+[package.dependencies]
+torch = ">=1.0.0"
 
 [[package]]
 name = "h11"
@@ -4817,30 +4848,32 @@ optree = ["optree (>=0.9.1)"]
 
 [[package]]
 name = "torchapp"
-version = "0.5.7"
+version = "0.6.0"
 description = "A wrapper for PyTorch projects to create easy command-line interfaces and manage hyper-parameter tuning."
 optional = false
-python-versions = "<3.13,>=3.10"
+python-versions = "<3.16,>=3.10"
 groups = ["main"]
 files = [
-    {file = "torchapp-0.5.7-py3-none-any.whl", hash = "sha256:94db981582143dc8a76a7d3a20d7d0a6bd8e4a2899de1a71bbcd6e255b2c9cc0"},
-    {file = "torchapp-0.5.7.tar.gz", hash = "sha256:adcb7a82403fefe3c8612d793b2190cf7b9ee79250af1444b2ab76a56cce031f"},
+    {file = "torchapp-0.6.0-py3-none-any.whl", hash = "sha256:83bdaa4f53fd5c623d921002654d18f8df2a841d794ab61502175d537f9bfaf5"},
+    {file = "torchapp-0.6.0.tar.gz", hash = "sha256:3b226f547b073c2e19a7702572ff7d847cebd5700642363b5271f1358c9a8228"},
 ]
 
 [package.dependencies]
 appdirs = ">=1.4.4"
+cluey = ">=0.2.0"
 cmaes = ">=0.11.1"
 cookiecutter = ">=2.1.1"
 executing = ">=2.0.1"
-lightning = ">=2.3.3"
-numpy = ">=1.22.0,<2.0.0"
+grokadamw = ">=0.1.2"
+lightning = ">=2.3.3,<2.6.2 || >2.6.2,<2.6.3 || >2.6.3"
+numpy = ">=1.22.0"
 optuna = ">=2.10.0"
 pandas = ">=1.3.5"
-Pillow = ">=9.0.1"
+pillow = ">=9.0.1"
 pybtex = ">=0.24.0"
 pybtexnbib = ">=0.1.1"
 pyjwt = ">=2.4.0"
-PyYAML = ">=6.0"
+pyyaml = ">=6.0"
 rich = ">=10.16.1"
 scikit-learn = ">=1.0.2"
 scikit-optimize = ">=0.9.0"
@@ -5529,4 +5562,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.13"
-content-hash = "2d16525e97d9f0e017811b43fd1f3c285aaee09d6fb6e47fa4f7f920a1496a9b"
+content-hash = "659a1ec4311413635750f51c1a64684ed2885c9b36e7dc994c535f62c8d86b51"

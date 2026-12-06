@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING
 from pathlib import Path
 from enum import Enum
 from collections import defaultdict
+from collections.abc import Mapping
 import time
+from rich.console import Console
 from rich.progress import (
     Progress,
     TextColumn,
@@ -24,11 +26,14 @@ if TYPE_CHECKING:
     from hierarchicalsoftmax import SoftmaxNode
     from torch import nn
     import lightning as L
+
     # import pandas as pd
     import polars as pl
 
 
-def resolve_output_path(path: Path | str | bool, output_dir: Path, default_name: str) -> Path:
+def resolve_output_path(
+    path: Path | str | bool, output_dir: Path, default_name: str
+) -> Path:
     """
     Resolves the path of an optional output file and creates its parent directory.
 
@@ -68,13 +73,96 @@ class ImageFormat(str, Enum):
         return self.value != ""
 
 
+console = Console()
+
+
+def _taxonomic_lineage(node) -> tuple[str, ...]:
+    """The complete taxonomic lineage of a node, from the root to the node."""
+    return tuple(str(ancestor.name) for ancestor in node.path)
+
+
+def _classifier_lineages(tree) -> dict[int, tuple[str, ...]]:
+    """
+    Map each hierarchical-softmax output row to its complete taxonomic lineage.
+
+    Nodes that are skipped in the softmax layer (for example, a node with no
+    siblings) have no output row and are omitted.
+    """
+    if hasattr(tree, "set_indexes_if_unset"):
+        tree.set_indexes_if_unset()
+
+    index_to_lineage = {}
+    lineage_to_index = {}
+    for node in tree.descendants:
+        index = getattr(node, "index_in_softmax_layer", None)
+        if index is None:
+            continue
+        index = int(index)
+        if index in index_to_lineage:
+            raise ValueError(
+                f"Classification tree has more than one output row with index {index}."
+            )
+        lineage = _taxonomic_lineage(node)
+        if lineage in lineage_to_index:
+            raise ValueError(
+                "Classification tree has duplicate taxonomic lineages: "
+                f"{' > '.join(lineage)} (rows {lineage_to_index[lineage]} and {index})."
+            )
+        index_to_lineage[index] = lineage
+        lineage_to_index[lineage] = index
+
+    return index_to_lineage
+
+
+def _checkpoint_hyperparameters(checkpoint):
+    if checkpoint is None:
+        return None
+    if isinstance(checkpoint, Mapping):
+        for key in ("hyper_parameters", "hparams"):
+            if key in checkpoint:
+                return checkpoint[key]
+    for key in ("hyper_parameters", "hparams"):
+        value = getattr(checkpoint, key, None)
+        if value is not None:
+            return value
+    return None
+
+
+def _classification_tree_from_checkpoint(checkpoint):
+    """Find the classification tree stored in a Lightning checkpoint, if any."""
+    hyperparameters = _checkpoint_hyperparameters(checkpoint)
+    if hyperparameters is not None:
+        if isinstance(hyperparameters, Mapping):
+            tree = hyperparameters.get("classification_tree")
+        else:
+            tree = getattr(hyperparameters, "classification_tree", None)
+        if tree is not None:
+            return tree
+
+    # Fall back to a checkpoint that contains a serialized model.
+    if isinstance(checkpoint, Mapping):
+        model = checkpoint.get("model")
+    else:
+        model = getattr(checkpoint, "model", None)
+    if model is not None:
+        from torch import nn
+
+        if isinstance(model, nn.Module):
+            return getattr(model, "classification_tree", None)
+    return None
+
+
 class Barbet(TorchApp):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         if hasattr(self, "main_app") and hasattr(self.main_app, "info"):
-            self.main_app.info.context_settings = {"help_option_names": ["-h", "--help"]}
+            self.main_app.info.context_settings = {
+                "help_option_names": ["-h", "--help"]
+            }
         if hasattr(self, "tools_app") and hasattr(self.tools_app, "info"):
-            self.tools_app.info.context_settings = {"help_option_names": ["-h", "--help"]}
+            self.tools_app.info.context_settings = {
+                "help_option_names": ["-h", "--help"]
+            }
 
     @property
     def logger(self) -> logging.Logger:
@@ -93,7 +181,7 @@ class Barbet(TorchApp):
         memmap: str = None,
         memmap_index: str = None,
         treedict: str = None,
-        stack_size: int = 32,        
+        stack_size: int = 32,
         in_memory: bool = False,
         tip_alpha: float = None,
     ) -> None:
@@ -210,8 +298,9 @@ class Barbet(TorchApp):
         )
 
     @method
-    def module_class(self) :
+    def module_class(self):
         from .modules import BarbetLightningModule
+
         return BarbetLightningModule
 
     @method
@@ -239,12 +328,14 @@ class Barbet(TorchApp):
         self,
         module,
         genome_path: Path,
-        markers: dict[str, str], 
+        markers: dict[str, str],
         batch_size: int = Param(
             64, help="The batch size for the prediction dataloader."
         ),
         cpus: int = Param(
-            1, param_decls=["--cpus", "-c"], help="The number of CPUs to use for the prediction dataloader."
+            1,
+            param_decls=["--cpus", "-c"],
+            help="The number of CPUs to use for the prediction dataloader.",
         ),
         dataloader_workers: int = Param(
             4, help="The number of workers to use for the dataloader."
@@ -264,7 +355,7 @@ class Barbet(TorchApp):
 
         # Set PyTorch thread limits
         torch.set_num_threads(cpus)
-       
+
         # Get hyperparameters from checkpoint
         stack_size = module.hparams.get("stack_size", 32)
         self.classification_tree = module.hparams.classification_tree
@@ -278,9 +369,13 @@ class Barbet(TorchApp):
         embeddings = []
         accessions = []
 
-        fastas = sorted(markers[domain])  # sort for determinism independent of HMMER output order
+        fastas = sorted(
+            markers[domain]
+        )  # sort for determinism independent of HMMER output order
         pct = (genome_idx / total_genomes) * 100 if total_genomes else 100.0
-        description = f"[cyan]Embedding ({genome_idx:,}/{total_genomes:,} genomes, {pct:.1f}%)..."
+        description = (
+            f"[cyan]Embedding ({genome_idx:,}/{total_genomes:,} genomes, {pct:.1f}%)..."
+        )
 
         embedding_model = module.hparams.embedding_model
 
@@ -342,25 +437,22 @@ class Barbet(TorchApp):
         input: list[Path] = Param(
             default=...,
             param_decls=["--input", "-i"],
-            help="FASTA files, directories of FASTA files, or a TSV file (columns: fasta_path, [genome_id], [translation_table]). Requires genomes to be in individual FASTA file."
+            help="FASTA files, directories of FASTA files, or a TSV file (columns: fasta_path, [genome_id], [translation_table]). Requires genomes to be in individual FASTA file.",
         ),
         output_dir: Path = Param(
             default="output",
-            param_decls=["--output-dir", "-o"], 
-            help="A path to the output directory."
+            param_decls=["--output-dir", "-o"],
+            help="A path to the output directory.",
         ),
         output_csv: Path = Param(
-            default=None, 
-            help="A path to output the results as a CSV."
+            default=None, help="A path to output the results as a CSV."
         ),
         rm_intermediate: bool = Param(
-            default=False, 
-            help="If set, remove the intermediate results directory after processing."
+            default=False,
+            help="If set, remove the intermediate results directory after processing.",
         ),
         cpus: int = Param(
-            default=1, 
-            param_decls=["--cpus", "-c"], 
-            help="The number of CPUs to use."
+            default=1, param_decls=["--cpus", "-c"], help="The number of CPUs to use."
         ),
         pfam_db: str = Param(
             default="https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/pfam/Pfam-A.hmm",
@@ -379,7 +471,7 @@ class Barbet(TorchApp):
         ),
         num_predictions: int = Param(
             default=1,
-            help="The number of top predictions per rank to output when --output-predictions is specified."
+            help="The number of top predictions per rank to output when --output-predictions is specified.",
         ),
         global_predictions: bool = Param(
             default=False,
@@ -435,7 +527,11 @@ class Barbet(TorchApp):
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     first_line = f.readline()
-                    if first_line and not first_line.startswith(">") and "\t" in first_line:
+                    if (
+                        first_line
+                        and not first_line.startswith(">")
+                        and "\t" in first_line
+                    ):
                         return True
             except Exception:
                 pass
@@ -458,11 +554,25 @@ class Barbet(TorchApp):
                     # Skip header line if col1 looks like header and file doesn't exist
                     if line_idx == 1 and not fasta_path.exists():
                         col1_lower = fasta_str.lower()
-                        if col1_lower in ("path", "fasta", "fasta_path", "file", "genome_path", "genome") or "fasta" in col1_lower or "path" in col1_lower:
+                        if (
+                            col1_lower
+                            in (
+                                "path",
+                                "fasta",
+                                "fasta_path",
+                                "file",
+                                "genome_path",
+                                "genome",
+                            )
+                            or "fasta" in col1_lower
+                            or "path" in col1_lower
+                        ):
                             continue
 
                     if not fasta_path.exists():
-                        raise FileNotFoundError(f"FASTA file specified in TSV does not exist: {fasta_str}")
+                        raise FileNotFoundError(
+                            f"FASTA file specified in TSV does not exist: {fasta_str}"
+                        )
 
                     files.append(fasta_path)
 
@@ -613,7 +723,9 @@ class Barbet(TorchApp):
                 self.logger.info(f"Saved to: '{output_csv}'")
 
             if output_predictions:
-                out_pred_path = resolve_output_path(output_predictions, self.output_dir, "barbet-top-predictions.tsv")
+                out_pred_path = resolve_output_path(
+                    output_predictions, self.output_dir, "barbet-top-predictions.tsv"
+                )
                 top_preds_df = module.generate_top_predictions(
                     self,
                     num_predictions=num_predictions,
@@ -623,7 +735,9 @@ class Barbet(TorchApp):
                 self.logger.info(f"Saved top predictions to: '{out_pred_path}'")
 
             if context_vector_file:
-                out_ctx_path = resolve_output_path(context_vector_file, self.output_dir, "barbet-context-vectors.tsv")
+                out_ctx_path = resolve_output_path(
+                    context_vector_file, self.output_dir, "barbet-context-vectors.tsv"
+                )
                 module.save_context_vectors_tsv(out_ctx_path)
                 self.logger.info(f"Saved context vectors to: '{out_ctx_path}'")
 
@@ -634,7 +748,13 @@ class Barbet(TorchApp):
 
         if total_df is not None:
             print_polars_df(
-                total_df[["name", "species_prediction", "species_probability", ]],
+                total_df[
+                    [
+                        "name",
+                        "species_prediction",
+                        "species_probability",
+                    ]
+                ],
                 column_names=["Genome", "Species", "Probability"],
             )
         else:
@@ -642,6 +762,7 @@ class Barbet(TorchApp):
 
         if rm_intermediate and results_dir.exists():
             import shutil
+
             shutil.rmtree(results_dir)
 
         total_time = time.perf_counter() - start_time
@@ -659,9 +780,12 @@ class Barbet(TorchApp):
         output_csv: Path = Param(
             default=None, help="A path to output the results as a CSV."
         ),
-        treedict:Path = Param(None, help="A path to a TreeDict with the ground truth lineage."),
+        treedict: Path = Param(
+            None, help="A path to a TreeDict with the ground truth lineage."
+        ),
         probabilities: bool = Param(
-            default=False, help="If True, include probabilities for all the nodes in the taxonomic tree."
+            default=False,
+            help="If True, include probabilities for all the nodes in the taxonomic tree.",
         ),
         context_vector_file: Path = Param(
             default=None,
@@ -686,10 +810,12 @@ class Barbet(TorchApp):
             save_probabilities=probabilities,
             save_context_vectors=save_ctx,
         )
-        trainer.predict(module, dataloaders=prediction_dataloader, return_predictions=False)
+        trainer.predict(
+            module, dataloaders=prediction_dataloader, return_predictions=False
+        )
         results_df = module.results_df
 
-        genome_name_set = set(results_df['name'].unique())
+        genome_name_set = set(results_df["name"].unique())
 
         if treedict is not None:
             from hierarchicalsoftmax import TreeDict
@@ -700,7 +826,7 @@ class Barbet(TorchApp):
 
             self.logger.info(f"Adding true values from TreeDict '{treedict}'")
             treedict = TreeDict.load(treedict)
-            
+
             # Get lineage to map
             for accession in track(treedict.keys()):
                 genome_name = accession.split("/")[0]
@@ -710,12 +836,13 @@ class Barbet(TorchApp):
                     for rank, lineage_node in zip(RANKS, lineage):
                         true_values[rank][genome_name] = lineage_node.name.strip()
 
-
             for rank in RANKS:
                 results_df = results_df.with_columns(
-                    pl.col("name").map_elements(true_values[rank].get, return_dtype=pl.Utf8).alias(f"{rank}_true")
+                    pl.col("name")
+                    .map_elements(true_values[rank].get, return_dtype=pl.Utf8)
+                    .alias(f"{rank}_true")
                 )
-    
+
         self.logger.info(f"Writing to '{output_csv}'")
         output_csv = Path(output_csv)
         output_csv.parent.mkdir(exist_ok=True, parents=True)
@@ -723,7 +850,9 @@ class Barbet(TorchApp):
 
         if context_vector_file:
             out_ctx_path = resolve_output_path(
-                context_vector_file, getattr(self, "output_dir", Path("output")), "barbet-context-vectors.tsv"
+                context_vector_file,
+                getattr(self, "output_dir", Path("output")),
+                "barbet-context-vectors.tsv",
             )
             module.save_context_vectors_tsv(out_ctx_path)
             self.logger.info(f"Saved context vectors to: '{out_ctx_path}'")
@@ -733,13 +862,17 @@ class Barbet(TorchApp):
         self.logger.info("Done")
 
         return results_df
-    
+
     @method
     def prediction_dataloader_memmap(
         self,
         module,
-        memmap:Path = Param(None, help="A path to the memmap file containing the protein embeddings."),
-        memmap_index:Path = Param(None, help="A path to the memmap index file containing the accessions."),
+        memmap: Path = Param(
+            None, help="A path to the memmap file containing the protein embeddings."
+        ),
+        memmap_index: Path = Param(
+            None, help="A path to the memmap index file containing the accessions."
+        ),
         batch_size: int = Param(
             64, help="The batch size for the prediction dataloader."
         ),
@@ -748,17 +881,24 @@ class Barbet(TorchApp):
             2,
             help="The minimum number of times to use each protein embedding in the prediction.",
         ),
-        genomes:Path=Param(None, help="A path to a text file with the accessions for the genome to use."),
+        genomes: Path = Param(
+            None,
+            help="A path to a text file with the accessions for the genome to use.",
+        ),
         **kwargs,
     ) -> "Iterable":
         from barbet.data import read_memmap
         from torch.utils.data import DataLoader
         from barbet.data import BarbetPredictionDataset
-        
+
         assert memmap is not None, "Please provide a path to the memmap file."
         assert memmap.exists(), f"Memmap file does not exist: {memmap}"
-        assert memmap_index is not None, "Please provide a path to the memmap index file."
-        assert memmap_index.exists(), f"Memmap index file does not exist: {memmap_index}"
+        assert memmap_index is not None, (
+            "Please provide a path to the memmap index file."
+        )
+        assert memmap_index.exists(), (
+            f"Memmap index file does not exist: {memmap_index}"
+        )
 
         # Read the memmap array index
         self.logger.info(f"Reading memmap array index '{memmap_index}'")
@@ -808,28 +948,238 @@ class Barbet(TorchApp):
         return "genus"
 
     def checkpoint(
-        self, 
-        checkpoint:Path=Param(None, help="The path to a checkpoint file for the Barbet parameters. If not provided, then it will use a standard checkpoint."), 
-        large:bool=Param(False, help="Whether or not to use the large standard checkpoint of the Barbet parameters."), 
-        archaea:bool=Param(False, help="Whether or not to use the standard model for archaea. If not, then it uses the default model for bacteria."),
+        self,
+        checkpoint: Path = Param(
+            None,
+            help="The path to a checkpoint file for the Barbet parameters. If not provided, then it will use a standard checkpoint.",
+        ),
+        large: bool = Param(
+            False,
+            help="Whether or not to use the large standard checkpoint of the Barbet parameters.",
+        ),
+        archaea: bool = Param(
+            False,
+            help="Whether or not to use the standard model for archaea. If not, then it uses the default model for bacteria.",
+        ),
     ) -> str:
         if checkpoint:
             return checkpoint
-        
+
         # Weights are here: https://figshare.unimelb.edu.au/articles/dataset/Trained_weights_for_Barbet/
         # DOI: https://doi.org/10.26188/29578964
 
         if archaea:
-            if large: 
+            if large:
                 # barbet-ar53-ESM12-large.ckpt
                 return "https://figshare.unimelb.edu.au/ndownloader/files/56332160"
-            
+
             # barbet-ar53-ESM12-base.ckpt
             return "https://figshare.unimelb.edu.au/ndownloader/files/56332157"
-        
+
         if large:
             # barbet-bac120-ESM6-large.ckpt
             return "https://figshare.unimelb.edu.au/ndownloader/files/56307647"
-        
+
         # barbet-bac120-ESM6-base.ckpt
         return "https://figshare.unimelb.edu.au/ndownloader/files/56307671"
+
+    def transfer_pretrained_weights(
+        self,
+        model,
+        pretrained_model_state,
+        checkpoint=None,
+        **kwargs,
+    ):
+        """
+        Initialise a new Barbet model from a previous checkpoint.
+
+        Compatible backbone parameters are copied directly. Hierarchical
+        classifier rows are matched by their complete taxonomic lineage rather
+        than by numerical index, so models trained on different GTDB releases
+        can share weights for taxa whose lineage is unchanged. New or
+        reclassified taxa keep their fresh initialisation.
+        """
+        import torch
+
+        classifier_prefix = "classifier."
+        pretrained_backbone = {}
+        pretrained_classifier = {}
+        for name, value in pretrained_model_state.items():
+            if name.startswith(classifier_prefix):
+                pretrained_classifier[name] = value
+            else:
+                pretrained_backbone[name] = value
+
+        if not pretrained_classifier:
+            raise ValueError(
+                "Pretrained checkpoint does not contain any classifier parameters. "
+                "It cannot be used to initialise a Barbet model."
+            )
+
+        model_state = model.state_dict()
+        model_backbone = {
+            name: value
+            for name, value in model_state.items()
+            if not name.startswith(classifier_prefix)
+        }
+        model_classifier = {
+            name: value
+            for name, value in model_state.items()
+            if name.startswith(classifier_prefix)
+        }
+
+        # ------------------------------------------------------------
+        # Validate the backbone architecture before loading anything
+        # ------------------------------------------------------------
+        missing = sorted(set(model_backbone) - set(pretrained_backbone))
+        unexpected = sorted(set(pretrained_backbone) - set(model_backbone))
+        if missing or unexpected:
+            raise ValueError(
+                "Pretrained checkpoint is incompatible with this model: "
+                "the backbone architectures do not match. "
+                f"Parameters missing from the checkpoint: {missing or 'none'}. "
+                f"Parameters not present in this model: {unexpected or 'none'}."
+            )
+
+        for name, value in pretrained_backbone.items():
+            target = model_backbone[name]
+            if isinstance(target, torch.nn.parameter.UninitializedParameter):
+                raise RuntimeError(
+                    "Cannot transfer pretrained weights before the model's lazy "
+                    "layers have been initialised. Run a dummy forward pass first."
+                )
+            if tuple(value.shape) != tuple(target.shape):
+                raise ValueError(
+                    "Pretrained checkpoint is incompatible with this model: "
+                    f"'{name}' has shape {tuple(value.shape)} in the checkpoint "
+                    f"but shape {tuple(target.shape)} in this model."
+                )
+
+        if set(pretrained_classifier) != set(model_classifier):
+            raise ValueError(
+                "Pretrained checkpoint is incompatible with this model: "
+                "the classifier architectures do not match. "
+                f"Classifier parameters in the checkpoint: "
+                f"{sorted(pretrained_classifier)}. "
+                f"Classifier parameters in this model: {sorted(model_classifier)}."
+            )
+
+        for name, value in pretrained_classifier.items():
+            target = model_classifier[name]
+            if isinstance(target, torch.nn.parameter.UninitializedParameter):
+                raise RuntimeError(
+                    "Cannot transfer pretrained weights before the model's lazy "
+                    "layers have been initialised. Run a dummy forward pass first."
+                )
+            if value.ndim != target.ndim or tuple(value.shape[1:]) != tuple(
+                target.shape[1:]
+            ):
+                raise ValueError(
+                    "Pretrained checkpoint is incompatible with this model: "
+                    f"the classifier parameter '{name}' has shape "
+                    f"{tuple(value.shape)} in the checkpoint but shape "
+                    f"{tuple(target.shape)} in this model."
+                )
+
+        # The backbone is loaded as-is. The current classifier parameters are
+        # included so the load is strict; matching rows are overwritten below.
+        state_to_load = dict(pretrained_backbone)
+        state_to_load.update(model_classifier)
+        model.load_state_dict(state_to_load, strict=True)
+
+        # ------------------------------------------------------------
+        # Remap hierarchical classifier rows by taxonomic lineage
+        # ------------------------------------------------------------
+        old_tree = _classification_tree_from_checkpoint(checkpoint)
+        if old_tree is None:
+            console.print(
+                "[yellow]Warning: the pretrained checkpoint does not contain "
+                "classification tree metadata. Only the compatible backbone "
+                "parameters were transferred; the new classifier keeps its "
+                "fresh initialisation.[/yellow]"
+            )
+            return
+
+        old_weight = pretrained_classifier.get("classifier.weight")
+        new_weight = model_classifier.get("classifier.weight")
+        if old_weight is None or new_weight is None:
+            raise ValueError(
+                "Pretrained checkpoint is incompatible with this model: "
+                "the classifier weight parameter is missing."
+            )
+
+        n_old = old_weight.shape[0]
+        n_new = new_weight.shape[0]
+
+        old_lineages = _classifier_lineages(old_tree)
+        new_lineages = _classifier_lineages(model.classification_tree)
+
+        expected_old = set(range(n_old))
+        if set(old_lineages) != expected_old:
+            raise ValueError(
+                "The classification tree in the pretrained checkpoint does not "
+                "account for every classifier output row. "
+                f"Classifier rows: {n_old}. "
+                f"Rows described by the tree: {sorted(old_lineages)}."
+            )
+
+        expected_new = set(range(n_new))
+        if set(new_lineages) != expected_new:
+            raise ValueError(
+                "The new classification tree does not account for every "
+                "classifier output row. "
+                f"Classifier rows: {n_new}. "
+                f"Rows described by the tree: {sorted(new_lineages)}."
+            )
+
+        old_lineage_to_index = {
+            lineage: index for index, lineage in old_lineages.items()
+        }
+        new_lineage_to_index = {
+            lineage: index for index, lineage in new_lineages.items()
+        }
+        shared_lineages = sorted(set(old_lineage_to_index) & set(new_lineage_to_index))
+
+        if shared_lineages:
+            old_indices = torch.tensor(
+                [old_lineage_to_index[lineage] for lineage in shared_lineages],
+                dtype=torch.long,
+            )
+            new_indices = torch.tensor(
+                [new_lineage_to_index[lineage] for lineage in shared_lineages],
+                dtype=torch.long,
+            )
+
+            parameters = dict(model.named_parameters())
+            with torch.no_grad():
+                for name, source in pretrained_classifier.items():
+                    target = parameters[name]
+                    source_rows = source.index_select(0, old_indices)
+                    target.index_copy_(
+                        0,
+                        new_indices.to(target.device),
+                        source_rows.to(device=target.device, dtype=target.dtype),
+                    )
+
+        # ------------------------------------------------------------
+        # Report transfer statistics
+        # ------------------------------------------------------------
+        n_shared = len(shared_lineages)
+        n_new_only = n_new - n_shared
+        n_old_only = n_old - n_shared
+        new_percentage = 100.0 * n_shared / n_new if n_new else 0.0
+        old_percentage = 100.0 * n_shared / n_old if n_old else 0.0
+
+        console.print(
+            f"[green]Transferred {n_shared}/{n_new} classifier rows "
+            f"({new_percentage:.1f}% of the new classifier).[/green]"
+        )
+        console.print(f"Old classifier rows: {n_old}")
+        console.print(f"New classifier rows: {n_new}")
+        console.print(
+            f"Old classifier rows retained: {n_shared} ({old_percentage:.1f}%)"
+        )
+        console.print(
+            f"New classifier rows retaining fresh initialization: {n_new_only}"
+        )
+        console.print(f"Old classifier rows not transferred: {n_old_only}")
