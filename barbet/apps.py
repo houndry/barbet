@@ -122,7 +122,9 @@ def _resolve_auto_domain(markers_gene_map: Mapping) -> str:
             domain: sum(1 for value in genome_domains.values() if value == domain)
             for domain in domains
         }
-        summary = ", ".join(f"{domain}: {count}" for domain, count in sorted(counts.items()))
+        summary = ", ".join(
+            f"{domain}: {count}" for domain, count in sorted(counts.items())
+        )
         raise ValueError(
             "Input contains both archaeal and bacterial genomes "
             f"({summary}). Run each domain separately, or force one model "
@@ -519,15 +521,15 @@ class Barbet(TorchApp):
             help="The TIGRFAM database to use.",
         ),
         output_predictions: Path = Param(
-            default=None,
+            default="barbet-top-predictions.tsv",
             help=(
                 "A path to output the top N predictions per rank as a TSV file. "
                 "A bare filename is placed in --output-dir and a directory gets 'barbet-top-predictions.tsv'."
             ),
         ),
         num_predictions: int = Param(
-            default=1,
-            help="The number of top predictions per rank to output when --output-predictions is specified.",
+            default=3,
+            help="The number of top predictions per rank to output.",
         ),
         global_predictions: bool = Param(
             default=False,
@@ -535,7 +537,6 @@ class Barbet(TorchApp):
                 "When set, the top N taxa at each rank are chosen globally across the entire "
                 "taxonomy (not just within the children of the greedy top-1 parent). "
                 "Taxa that are the only child of their parent are ranked with their parent's probability. "
-                "Requires --output-predictions to be set. "
                 "Output columns change to joint_probability, local_probability, prediction_number, "
                 "and in_predicted_lineage."
             ),
@@ -717,9 +718,7 @@ class Barbet(TorchApp):
                 domain_name = (
                     "archaeal" if self._prediction_domain == "ar53" else "bacterial"
                 )
-                self.logger.info(
-                    f"Inferred {domain_name} domain from marker genes."
-                )
+                self.logger.info(f"Inferred {domain_name} domain from marker genes.")
 
         # Load the model
         module = self.load_checkpoint(**kwargs)
