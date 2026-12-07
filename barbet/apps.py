@@ -75,6 +75,12 @@ class ImageFormat(str, Enum):
 
 console = Console()
 
+# DataLoader worker processes on macOS can deadlock at interpreter shutdown in
+# CPython 3.12's multiprocessing resource tracker (after predictions complete).
+# Use in-process loading by default on macOS; users can opt back in with the
+# dataloader-workers/num-workers option.
+DEFAULT_DATALOADER_WORKERS = 0 if sys.platform == "darwin" else 4
+
 
 def _taxonomic_lineage(node) -> tuple[str, ...]:
     """The complete taxonomic lineage of a node, from the root to the node."""
@@ -276,7 +282,7 @@ class Barbet(TorchApp):
     def data(
         self,
         max_items: int = 0,
-        num_workers: int = 4,
+        num_workers: int = DEFAULT_DATALOADER_WORKERS,
         validation_partition: int = 0,
         batch_size: int = 4,
         test_partition: int = -1,
@@ -338,7 +344,8 @@ class Barbet(TorchApp):
             help="The number of CPUs to use for the prediction dataloader.",
         ),
         dataloader_workers: int = Param(
-            4, help="The number of workers to use for the dataloader."
+            DEFAULT_DATALOADER_WORKERS,
+            help="The number of workers to use for the dataloader.",
         ),
         repeats: int = Param(
             2,
@@ -659,7 +666,15 @@ class Barbet(TorchApp):
         stack_size = module.hparams.get("stack_size", 32)
         repeats = kwargs.get("repeats", 2)
         batch_size = kwargs.get("batch_size", 64)
-        dataloader_workers = kwargs.get("dataloader_workers", 4)
+        dataloader_workers = kwargs.get(
+            "dataloader_workers", DEFAULT_DATALOADER_WORKERS
+        )
+        if dataloader_workers > 0 and sys.platform == "darwin":
+            self.logger.warning(
+                "DataLoader worker processes can hang at exit on macOS "
+                "(CPython multiprocessing resource tracker bug). "
+                "Use --dataloader-workers 0 if the command does not return."
+            )
 
         start_time_embed_classify = time.perf_counter()
 
@@ -876,7 +891,7 @@ class Barbet(TorchApp):
         batch_size: int = Param(
             64, help="The batch size for the prediction dataloader."
         ),
-        num_workers: int = 4,
+        num_workers: int = DEFAULT_DATALOADER_WORKERS,
         repeats: int = Param(
             2,
             help="The minimum number of times to use each protein embedding in the prediction.",
