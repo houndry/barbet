@@ -9,10 +9,29 @@ These practices are subject to change based on the decisions of the team.
 - Contributions should be commited to a new branch and will be merged with main only after tests and documentation are complete.
 
 
+Development Environment
+=======================
+
+Python environments and dependencies are managed with `pixi <https://pixi.sh>`_.
+Install the default environment with:
+
+.. code-block:: bash
+
+    pixi install
+
+Run commands inside the environment with ``pixi run``, for example:
+
+.. code-block:: bash
+
+    pixi run test
+    pixi run docs
+    pixi run format
+
 Testing
 ==================
 
 - All tests must be passing before merging with the ``main`` branch.
+- Run the test suite with ``pixi run test``.
 - Tests are automatically included in the CI/CD pipeline using Github actions.
 
 Git Commits

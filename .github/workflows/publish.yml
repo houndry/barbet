@@ -11,18 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v4
+
+      - name: Set up Pixi environment
+        uses: prefix-dev/setup-pixi@v0.8.3
         with:
-          python-version: 3.11
-      - uses: actions/cache@v4
-        with:
-          key: ${{ github.ref }}
-          path: .cache
-      - name: Install hatch
-        run: pip install hatch
+          manifest-path: pyproject.toml
+          cache: true
+          locked: true
+          environments: build
+
       - name: Build & publish
         env:
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: |
-          hatch build
-          hatch publish -u __token__ -a $PYPI_TOKEN
+          pixi run -e build hatch build
+          pixi run -e build hatch publish -u __token__ -a $PYPI_TOKEN

@@ -4,16 +4,17 @@ stages:
 
 docs:
   stage: build
-  image: python:3.8-slim-buster
+  image: ubuntu:24.04
   before_script:
-    - apt-get update && apt-get install -y build-essential git pandoc
-    - pip install poetry
-    - poetry install
+    - apt-get update && apt-get install -y build-essential curl git pandoc
+    - curl -fsSL https://pixi.sh/install.sh | bash
+    - export PATH="$HOME/.pixi/bin:$PATH"
+    - pixi install --locked
   script:
-    - poetry run coverage run -m pytest
-    - poetry run coverage html
-    - poetry run sphinx-build -b html docs docshtml
-    - poetry run coverage report    
+    - pixi run coverage run -m pytest
+    - pixi run coverage html
+    - pixi run sphinx-build -b html docs docshtml
+    - pixi run coverage report
   artifacts:
     paths:
       - docshtml/
@@ -33,4 +34,3 @@ pages:
     expire_in: 30 days
   only:
     - master
-      
