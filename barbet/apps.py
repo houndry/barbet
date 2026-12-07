@@ -538,7 +538,7 @@ class Barbet(TorchApp):
             param_decls=["--output-dir", "-o"],
             help="A path to the output directory.",
         ),
-        output_tsv: Path = Param(
+        predictions_file: Path = Param(
             default=None, help="A path to output the results as a TSV file."
         ),
         rm_intermediate: bool = Param(
@@ -714,11 +714,11 @@ class Barbet(TorchApp):
             )
 
         # Check if output directory exists
-        output_tsv = output_tsv or self.output_dir / "barbet-predictions.tsv"
-        output_tsv = Path(output_tsv)
-        output_tsv.parent.mkdir(exist_ok=True, parents=True)
+        predictions_file = predictions_file or self.output_dir / "barbet-predictions.tsv"
+        predictions_file = Path(predictions_file)
+        predictions_file.parent.mkdir(exist_ok=True, parents=True)
         self.logger.info(
-            f"Writing results for {len(files)} genome{'s' if len(files) > 1 else ''} to '{output_tsv}'"
+            f"Writing results for {len(files)} genome{'s' if len(files) > 1 else ''} to '{predictions_file}'"
         )
 
         results_dir = self.output_dir / "results"
@@ -848,9 +848,9 @@ class Barbet(TorchApp):
             total_df = module.results_df
 
             # Write the main results before the optional outputs so that they are kept if one of these fails
-            if output_tsv:
-                total_df.write_csv(output_tsv, separator="\t")
-                self.logger.info(f"Saved to: '{output_tsv}'")
+            if predictions_file:
+                total_df.write_csv(predictions_file, separator="\t")
+                self.logger.info(f"Saved to: '{predictions_file}'")
 
             if output_predictions:
                 out_pred_path = resolve_output_path(
@@ -907,7 +907,7 @@ class Barbet(TorchApp):
     )
     def predict_memmap(
         self,
-        output_tsv: Path = Param(
+        predictions_file: Path = Param(
             default=None, help="A path to output the results as a TSV file."
         ),
         treedict: Path = Param(
@@ -973,10 +973,10 @@ class Barbet(TorchApp):
                     .alias(f"{rank}_true")
                 )
 
-        self.logger.info(f"Writing to '{output_tsv}'")
-        output_tsv = Path(output_tsv)
-        output_tsv.parent.mkdir(exist_ok=True, parents=True)
-        results_df.write_csv(output_tsv, separator="\t")
+        self.logger.info(f"Writing to '{predictions_file}'")
+        predictions_file = Path(predictions_file)
+        predictions_file.parent.mkdir(exist_ok=True, parents=True)
+        results_df.write_csv(predictions_file, separator="\t")
 
         if context_vector_file:
             out_ctx_path = resolve_output_path(

@@ -58,7 +58,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
 
@@ -82,7 +82,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
 
@@ -105,7 +105,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
 
@@ -128,7 +128,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
 
@@ -153,7 +153,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
 
@@ -176,6 +176,6 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-tsv $OUTPUT
+                --predictions-file $OUTPUT
     fi
 done
