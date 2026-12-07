@@ -82,6 +82,55 @@ console = Console()
 DEFAULT_DATALOADER_WORKERS = 0 if sys.platform == "darwin" else 4
 
 
+def _validate_domain_flags(archaea: bool, bacteria: bool) -> None:
+    if archaea and bacteria:
+        raise ValueError("--archaea and --bacteria are mutually exclusive.")
+
+
+def _matched_marker_ids(marker_paths) -> set[str]:
+    """The distinct GTDB marker IDs represented by the marker FASTA files."""
+    return {Path(path).stem.rsplit(".", 1)[0] for path in marker_paths}
+
+
+def _detect_domain_from_markers(markers: Mapping) -> str:
+    """
+    Infer ``bac120`` or ``ar53`` from the matched marker genes.
+
+    As in GTDB-Tk, the comparison uses the percentage of each marker set that
+    matched, not the raw count, because the bacterial set has 120 markers and
+    the archaeal set has 53.
+    """
+    from barbet.markers import AR53_MARKERS, BAC120_MARKERS
+
+    bacterial_markers = _matched_marker_ids(markers.get("bac120", []))
+    archaeal_markers = _matched_marker_ids(markers.get("ar53", []))
+    bacterial_percentage = 100.0 * len(bacterial_markers) / len(BAC120_MARKERS)
+    archaeal_percentage = 100.0 * len(archaeal_markers) / len(AR53_MARKERS)
+
+    return "ar53" if archaeal_percentage > bacterial_percentage else "bac120"
+
+
+def _resolve_auto_domain(markers_gene_map: Mapping) -> str:
+    """Infer the domain for a run, which must contain a single domain."""
+    genome_domains = {
+        genome_id: _detect_domain_from_markers(markers)
+        for genome_id, markers in markers_gene_map.items()
+    }
+    domains = set(genome_domains.values())
+    if len(domains) > 1:
+        counts = {
+            domain: sum(1 for value in genome_domains.values() if value == domain)
+            for domain in domains
+        }
+        summary = ", ".join(f"{domain}: {count}" for domain, count in sorted(counts.items()))
+        raise ValueError(
+            "Input contains both archaeal and bacterial genomes "
+            f"({summary}). Run each domain separately, or force one model "
+            "with --archaea/--bacteria."
+        )
+    return next(iter(domains), "bac120")
+
+
 def _taxonomic_lineage(node) -> tuple[str, ...]:
     """The complete taxonomic lineage of a node, from the root to the node."""
     return tuple(str(ancestor.name) for ancestor in node.path)
@@ -507,6 +556,10 @@ class Barbet(TorchApp):
         self.output_dir = Path(output_dir)
         self.logger = setup_logger(self.output_dir)
 
+        archaea = bool(kwargs.get("archaea", False))
+        bacteria = bool(kwargs.get("bacteria", False))
+        _validate_domain_flags(archaea, bacteria)
+
         # import pandas as pd
         import polars as pl
         from itertools import chain
@@ -652,8 +705,35 @@ class Barbet(TorchApp):
             f"Total time to extract and identify marker genes: {extract_markers_time:.2f} seconds"
         )
 
+        # Choose the model domain unless an explicit checkpoint or override is given.
+        checkpoint_override = kwargs.get("checkpoint")
+        if not checkpoint_override:
+            if archaea:
+                self._prediction_domain = "ar53"
+            elif bacteria:
+                self._prediction_domain = "bac120"
+            else:
+                self._prediction_domain = _resolve_auto_domain(markers_gene_map)
+                domain_name = (
+                    "archaeal" if self._prediction_domain == "ar53" else "bacterial"
+                )
+                self.logger.info(
+                    f"Inferred {domain_name} domain from marker genes."
+                )
+
         # Load the model
         module = self.load_checkpoint(**kwargs)
+        if not checkpoint_override:
+            model_domain = (
+                "ar53"
+                if module.hparams.classification_tree.name == "d__Archaea"
+                else "bac120"
+            )
+            if model_domain != self._prediction_domain:
+                raise ValueError(
+                    f"Checkpoint domain '{model_domain}' does not match the "
+                    f"detected domain '{self._prediction_domain}'."
+                )
         trainer = self.prediction_trainer(module, **kwargs)
 
         # Make predictions for each file
@@ -974,16 +1054,35 @@ class Barbet(TorchApp):
         ),
         archaea: bool = Param(
             False,
-            help="Whether or not to use the standard model for archaea. If not, then it uses the default model for bacteria.",
+            help=(
+                "Force the archaeal model. By default the domain is inferred "
+                "from the matched marker genes."
+            ),
+        ),
+        bacteria: bool = Param(
+            False,
+            help=(
+                "Force the bacterial model. By default the domain is inferred "
+                "from the matched marker genes."
+            ),
         ),
     ) -> str:
         if checkpoint:
             return checkpoint
 
+        _validate_domain_flags(archaea, bacteria)
+        domain = (
+            "ar53"
+            if archaea
+            else "bac120"
+            if bacteria
+            else getattr(self, "_prediction_domain", "bac120")
+        )
+
         # Weights are here: https://figshare.unimelb.edu.au/articles/dataset/Trained_weights_for_Barbet/
         # DOI: https://doi.org/10.26188/29578964
 
-        if archaea:
+        if domain == "ar53":
             if large:
                 # barbet-ar53-ESM12-large.ckpt
                 return "https://figshare.unimelb.edu.au/ndownloader/files/56332160"
