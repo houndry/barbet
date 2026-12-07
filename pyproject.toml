@@ -1,6 +1,6 @@
 [project]
 name = "Barbet"
-version = "0.4.0"
+version = "0.4.1"
 description = "Bacteria and Archaea Representation using Bidirectional Embeddings for Taxonomic classification"
 readme = "README.rst"
 license = { text = "Apache-2.0" }
