@@ -170,3 +170,114 @@ def test_models_dir_provides_marker_databases(tmp_path, monkeypatch):
 
     assert _models_dir_file("Pfam-A.hmm") == hmm
     assert _models_dir_file("tigrfam.hmm") is None
+
+
+def test_download_models_requires_destination(monkeypatch):
+    app = Barbet()
+    with pytest.raises(ValueError, match="BARBET_MODELS_DIR"):
+        app.download_models(models_dir=None, force=False)
+
+
+def test_download_models_fetches_standard_files(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import torchapp.download as download
+
+    from barbet.apps import MARKER_DATABASES, STANDARD_CHECKPOINTS
+
+    calls = []
+    monkeypatch.setattr(
+        download,
+        "cached_download",
+        lambda url, path, force=False: calls.append((Path(path).name, url)),
+    )
+
+    app = Barbet()
+    app.download_models(models_dir=str(tmp_path), force=True)
+
+    expected = dict(STANDARD_CHECKPOINTS, **MARKER_DATABASES)
+    assert dict(calls) == expected
+    assert all((tmp_path / name).parent == tmp_path for name, _ in calls)
+
+
+def test_download_models_uses_env_dir(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import torchapp.download as download
+
+    monkeypatch.setenv("BARBET_MODELS_DIR", str(tmp_path))
+    targets = []
+    monkeypatch.setattr(
+        download,
+        "cached_download",
+        lambda url, path, force=False: targets.append(Path(path).parent),
+    )
+
+    app = Barbet()
+    app.download_models(models_dir=None, force=False)
+
+    assert targets and all(parent == tmp_path for parent in targets)
+
+
+def test_download_models_prefetches_esm(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import torch
+    import torchapp.download as download
+
+    monkeypatch.setattr(download, "cached_download", lambda *a, **k: None)
+    hub = tmp_path / "hub"
+    monkeypatch.setattr(torch.hub, "get_dir", lambda: str(hub))
+    monkeypatch.setattr(torch.hub, "set_dir", lambda path: None)
+    calls = []
+    monkeypatch.setattr(
+        torch.hub,
+        "download_url_to_file",
+        lambda url, path: calls.append((url, Path(path).name)),
+    )
+
+    app = Barbet()
+    app.download_models(models_dir=str(tmp_path), force=False, esm_layers="6, 12")
+
+    assert [name for _, name in calls] == [
+        "esm2_t6_8M_UR50D.pt",
+        "esm2_t12_35M_UR50D.pt",
+    ]
+    assert all(
+        url.startswith("https://dl.fbaipublicfiles.com/fair-esm/models/")
+        for url, _ in calls
+    )
+
+
+def test_download_models_rejects_unknown_esm_layers(tmp_path, monkeypatch):
+    import torch
+    import torchapp.download as download
+
+    monkeypatch.setattr(download, "cached_download", lambda *a, **k: None)
+    monkeypatch.setattr(torch.hub, "get_dir", lambda: str(tmp_path / "hub"))
+    monkeypatch.setattr(torch.hub, "set_dir", lambda path: None)
+
+    app = Barbet()
+    with pytest.raises(ValueError, match="ESM layers"):
+        app.download_models(models_dir=str(tmp_path), esm_layers="7")
+
+
+def test_download_models_skips_cached_esm(tmp_path, monkeypatch):
+    import torch
+    import torchapp.download as download
+
+    monkeypatch.setattr(download, "cached_download", lambda *a, **k: None)
+    hub = tmp_path / "hub"
+    checkpoints = hub / "checkpoints"
+    checkpoints.mkdir(parents=True)
+    (checkpoints / "esm2_t6_8M_UR50D.pt").write_bytes(b"cached")
+    monkeypatch.setattr(torch.hub, "get_dir", lambda: str(hub))
+    monkeypatch.setattr(torch.hub, "set_dir", lambda path: None)
+    monkeypatch.setattr(
+        torch.hub,
+        "download_url_to_file",
+        lambda url, path: pytest.fail("should not download a cached model"),
+    )
+
+    app = Barbet()
+    app.download_models(models_dir=str(tmp_path), esm_layers="6")

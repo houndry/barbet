@@ -58,13 +58,29 @@ The standard Barbet models and GTDB marker databases can be pre-downloaded:
 
 .. code-block:: bash
 
-    pixi run bash scripts/download-models.sh
+    pixi run barbet-tools download-models --models-dir /path/to/models
 
-They are written to ``$BARBET_MODELS_DIR`` (or ``models/`` in the repository when
-that variable is unset). Set ``BARBET_MODELS_DIR`` to the directory containing
-the files and Barbet uses them automatically when it selects a standard
-checkpoint or a marker database, instead of downloading from figshare or GTDB.
-Any file missing from that directory is fetched from the published URL as usual.
+or, when ``BARBET_MODELS_DIR`` is already set:
+
+.. code-block:: bash
+
+    pixi run barbet-tools download-models
+
+Barbet then uses the files in ``BARBET_MODELS_DIR`` automatically when it selects
+a standard checkpoint or a marker database, instead of downloading from figshare
+or GTDB. Any file missing from that directory is fetched from the published URL
+as usual and cached by TorchApp.
+
+The ESM2 embedding weights are downloaded lazily on first use and cached in
+``$TORCH_HOME/hub`` (default ``~/.cache/torch/hub``). Pre-download them with:
+
+.. code-block:: bash
+
+    pixi run barbet-tools download-models --models-dir /path/to/models \
+        --esm-layers 6,12 --esm-hub-dir /data/torch-hub/hub
+
+Then export ``TORCH_HOME`` to the parent of ``--esm-hub-dir`` so Barbet reuses
+those weights.
 
 Training from a pretrained Barbet model
 ---------------------------------------

@@ -94,6 +94,12 @@ STANDARD_CHECKPOINTS = {
 }
 
 
+MARKER_DATABASES = {
+    "Pfam-A.hmm": "https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/pfam/Pfam-A.hmm",
+    "tigrfam.hmm": "https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/tigrfam/tigrfam.hmm",
+}
+
+
 def _standard_checkpoint_filename(domain: str, large: bool) -> str:
     esm = "ESM12" if domain == "ar53" else "ESM6"
     size = "large" if large else "base"
@@ -549,11 +555,11 @@ class Barbet(TorchApp):
             default=1, param_decls=["--cpus", "-c"], help="The number of CPUs to use."
         ),
         pfam_db: str = Param(
-            default="https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/pfam/Pfam-A.hmm",
+            default=MARKER_DATABASES["Pfam-A.hmm"],
             help="The Pfam database to use.",
         ),
         tigr_db: str = Param(
-            default="https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/tigrfam/tigrfam.hmm",
+            default=MARKER_DATABASES["tigrfam.hmm"],
             help="The TIGRFAM database to use.",
         ),
         top_predictions_file: Path = Param(
@@ -1076,6 +1082,98 @@ class Barbet(TorchApp):
         if train_all:
             return "valid_loss"
         return "genus"
+
+    @tool
+    def download_models(
+        self,
+        models_dir: Path = Param(
+            None,
+            help=(
+                "Where to save the standard model files. Defaults to the "
+                "BARBET_MODELS_DIR environment variable."
+            ),
+        ),
+        force: bool = Param(
+            False,
+            help="Download files again even when they already exist.",
+        ),
+        esm_layers: str = Param(
+            None,
+            help=(
+                "Also download the ESM2 model(s) used for embeddings, given as "
+                "comma-separated layer counts, e.g. '6' or '6,12'."
+            ),
+        ),
+        esm_hub_dir: Path = Param(
+            None,
+            help=(
+                "Where to cache the ESM models. Defaults to the torch hub "
+                "directory ($TORCH_HOME/hub)."
+            ),
+        ),
+    ):
+        """Download the standard Barbet checkpoints and GTDB marker databases."""
+        from torchapp.download import cached_download
+
+        target = models_dir or os.environ.get("BARBET_MODELS_DIR")
+        if not target:
+            raise ValueError(
+                "Please set BARBET_MODELS_DIR or pass --models-dir to choose "
+                "where to save the model files."
+            )
+        target = Path(target).expanduser()
+        target.mkdir(parents=True, exist_ok=True)
+
+        for filename, url in {**STANDARD_CHECKPOINTS, **MARKER_DATABASES}.items():
+            path = target / filename
+            cached_download(url, path, force=force)
+            console.print(f"[green]{path}[/green]")
+
+        console.print(
+            f"[green]Standard model files are in '{target}'.[/green] "
+            "Set BARBET_MODELS_DIR to this directory to use them automatically."
+        )
+
+        if esm_layers:
+            self._download_esm_models(esm_layers, esm_hub_dir, force=force)
+
+    def _download_esm_models(
+        self, layers: str, hub_dir: Path | None, force: bool = False
+    ) -> None:
+        """Cache the ESM2 weights TorchApp/Barbet would otherwise fetch lazily."""
+        import torch
+
+        from .embeddings.esm import ESMLayers
+
+        if hub_dir:
+            torch.hub.set_dir(str(Path(hub_dir).expanduser()))
+        checkpoints_dir = Path(torch.hub.get_dir()) / "checkpoints"
+        checkpoints_dir.mkdir(parents=True, exist_ok=True)
+
+        for raw in str(layers).replace(" ", "").split(","):
+            if not raw:
+                continue
+            layer = ESMLayers.from_value(raw)
+            if layer is None:
+                choices = ", ".join(str(item) for item in ESMLayers)
+                raise ValueError(
+                    f"Cannot understand ESM layers '{raw}'. Choose from: {choices}."
+                )
+            name = layer.model_name()
+            path = checkpoints_dir / f"{name}.pt"
+            if path.is_file() and not force:
+                console.print(f"[green]{path}[/green]")
+                continue
+            url = f"https://dl.fbaipublicfiles.com/fair-esm/models/{name}.pt"
+            console.print(f"Downloading {url}")
+            torch.hub.download_url_to_file(url, str(path))
+            console.print(f"[green]{path}[/green]")
+
+        torch_home = Path(torch.hub.get_dir()).parent
+        console.print(
+            f"[green]ESM models are cached in '{checkpoints_dir.parent}'.[/green] "
+            f"Set TORCH_HOME='{torch_home}' to use them automatically."
+        )
 
     def checkpoint(
         self,
