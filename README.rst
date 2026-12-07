@@ -60,7 +60,7 @@ Or using the large model:
 
     barbet --input GCA_000006945.2.fna --output-dir outputs-large --large
 
-The predicted lineage and the probability at each rank are written to ``barbet-predictions.csv`` in the output directory.
+The predicted lineage and the probability at each rank are written as tab-separated values to ``barbet-predictions.tsv`` in the output directory.
 
 By default, Barbet infers whether the input is bacterial or archaeal from the fraction of GTDB marker genes matched in each marker set, and selects the corresponding model. Use ``--bacteria`` or ``--archaea`` to override this choice. Inputs containing both domains should be run separately.
 
@@ -79,7 +79,7 @@ To also write the top N taxa at each rank for each genome:
 
 By default the alternatives at each rank are the children of the top prediction at the rank above.
 The TSV has the columns ``name``, ``rank``, ``taxon``, ``probability`` and ``prediction_number``,
-where ``probability`` is the probability of the full lineage down to that taxon (as in ``barbet-predictions.csv``).
+where ``probability`` is the probability of the full lineage down to that taxon (as in ``barbet-predictions.tsv``).
 
 Add ``--global-predictions`` to instead rank every taxon at each rank across the whole taxonomy.
 Taxa that are the only child of their parent are ranked with their parent's probability. The TSV then has the columns:
@@ -87,7 +87,7 @@ Taxa that are the only child of their parent are ranked with their parent's prob
 - ``joint_probability``: the probability of the full lineage down to the taxon
 - ``local_probability``: the probability of the taxon given its parent (1.0 for an only child)
 - ``prediction_number``: the position of the taxon in the ranking at that rank
-- ``in_predicted_lineage``: whether the taxon is in the lineage reported in ``barbet-predictions.csv``
+- ``in_predicted_lineage``: whether the taxon is in the lineage reported in ``barbet-predictions.tsv``
 
 Context vectors
 ---------------

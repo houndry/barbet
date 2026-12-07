@@ -314,7 +314,7 @@ class BarbetLightningModule(GeneralLightningModule):
             if global_predictions:
                 # ── Step 1: walk the greedy conditional path ──────────────────
                 # Identifies which node at each rank is in_predicted_lineage.
-                # This mirrors the logic used in barbet-predictions.csv.
+                # This mirrors the logic used in barbet-predictions.tsv.
                 greedy_path_set: set = set()
                 gp_parent = tree
                 for rank in RANKS:

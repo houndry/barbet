@@ -113,3 +113,60 @@ def test_explicit_checkpoint_bypasses_domain_selection():
         app.checkpoint(checkpoint=path, large=False, archaea=False, bacteria=False)
         == path
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_models_dir(monkeypatch):
+    # Keep URL assertions independent of a developer's downloaded models.
+    monkeypatch.delenv("BARBET_MODELS_DIR", raising=False)
+
+
+def test_checkpoint_prefers_models_dir(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "barbet-ar53-ESM12-large.ckpt"
+    checkpoint.write_bytes(b"not a real checkpoint")
+    monkeypatch.setenv("BARBET_MODELS_DIR", str(tmp_path))
+
+    app = Barbet.__new__(Barbet)
+    app._prediction_domain = "ar53"
+    assert (
+        app.checkpoint(checkpoint=None, large=True, archaea=False, bacteria=False)
+        == str(checkpoint)
+    )
+
+
+def test_checkpoint_falls_back_to_url_when_models_dir_lacks_file(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("BARBET_MODELS_DIR", str(tmp_path))
+
+    app = Barbet.__new__(Barbet)
+    app._prediction_domain = "bac120"
+    assert (
+        app.checkpoint(checkpoint=None, large=False, archaea=False, bacteria=False)
+        == BACTERIA_BASE
+    )
+
+
+def test_explicit_checkpoint_beats_models_dir(tmp_path, monkeypatch):
+    (tmp_path / "barbet-bac120-ESM6-base.ckpt").write_bytes(b"placeholder")
+    monkeypatch.setenv("BARBET_MODELS_DIR", str(tmp_path))
+
+    app = Barbet.__new__(Barbet)
+    app._prediction_domain = "bac120"
+    assert (
+        app.checkpoint(
+            checkpoint="/explicit.ckpt", large=False, archaea=False, bacteria=False
+        )
+        == "/explicit.ckpt"
+    )
+
+
+def test_models_dir_provides_marker_databases(tmp_path, monkeypatch):
+    hmm = tmp_path / "Pfam-A.hmm"
+    hmm.write_text("HMMER3/f\n")
+    monkeypatch.setenv("BARBET_MODELS_DIR", str(tmp_path))
+
+    from barbet.apps import _models_dir_file
+
+    assert _models_dir_file("Pfam-A.hmm") == hmm
+    assert _models_dir_file("tigrfam.hmm") is None

@@ -48,7 +48,7 @@ FEATURES=768
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm6.td-b4f768l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_2/checkpoints/weights-epoch\=65-genus\=0.78.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -58,7 +58,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 
@@ -72,7 +72,7 @@ FEATURES=1536
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm6.td-b4f1536l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_0/checkpoints/weights-epoch\=61-genus\=0.8.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -82,7 +82,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 
@@ -95,7 +95,7 @@ FEATURES=768
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm12.td-b4f768l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_0/checkpoints/weights-epoch\=63-genus\=0.91.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -105,7 +105,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 
@@ -118,7 +118,7 @@ FEATURES=1536
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm12.td-b4f1536l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_0/checkpoints/weights-epoch\=68-genus\=0.92.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -128,7 +128,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 
@@ -143,7 +143,7 @@ FEATURES=768
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm30.td-b4f768l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_0/checkpoints/weights-epoch\=65-genus\=0.91.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -153,7 +153,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 
@@ -166,7 +166,7 @@ FEATURES=1536
 CHECKPOINT=/data/gpfs/projects/punim2199/rob/barbet/outputs/ar53-stack-esm30.td-b4f1536l2g2lr0.0002ep70a512s32val0-r226/lightning_logs/version_0/checkpoints/weights-epoch\=64-genus\=0.91.ckpt
 
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -176,6 +176,6 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done

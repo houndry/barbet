@@ -110,7 +110,11 @@ def test_predict(k, tmp_path):
     # Check output directory
     assert output_dir.exists()    
     assert (output_dir / "barbet.log").exists()
-    assert (output_dir / "barbet-predictions.csv").exists()
+    predictions_tsv = output_dir / "barbet-predictions.tsv"
+    assert predictions_tsv.exists()
+    header = predictions_tsv.read_text().splitlines()[0]
+    assert "\t" in header
+    assert "," not in header
     assert (output_dir / "results" / "0.fa.gz").exists()
     assert (output_dir / "results" / "0.fa.gz" / "pfam.tblout").exists()
 
@@ -139,7 +143,7 @@ def test_predict_rm_intermediate(tmp_path):
     results = barbet.predict(input=[input_file], output_dir=output_dir, rm_intermediate=True)
 
     assert output_dir.exists()
-    assert (output_dir / "barbet-predictions.csv").exists()
+    assert (output_dir / "barbet-predictions.tsv").exists()
     assert (output_dir / "barbet.log").exists()
     assert not (output_dir / "results").exists()
 
@@ -159,7 +163,7 @@ def test_predict_tsv_input(tmp_path):
     results = barbet.predict(input=[tsv_file], output_dir=output_dir)
 
     assert output_dir.exists()
-    assert (output_dir / "barbet-predictions.csv").exists()
+    assert (output_dir / "barbet-predictions.tsv").exists()
     assert len(results) == 1
     assert results["name"][0] == "CustomGenome1"
 
@@ -207,7 +211,7 @@ def test_predict_output_predictions(tmp_path):
     df_preds = pl.read_csv(out_preds_tsv, separator="\t")
     assert list(df_preds.columns) == ["name", "rank", "taxon", "probability", "prediction_number"]
     assert set(df_preds["prediction_number"].unique().to_list()).issubset({1, 2})
-    # Verify main results dataframe / CSV does not contain extra node category columns
+    # Verify main results dataframe / TSV does not contain extra node category columns
     assert "A" not in results.columns
     assert "B" not in results.columns
 
@@ -683,7 +687,7 @@ def test_save_probabilities_includes_node_columns():
 
 def test_retain_probabilities_does_not_change_results():
     """retain_probabilities (used by --output-predictions) keeps the probability matrix
-    without changing barbet-predictions.csv."""
+    without changing barbet-predictions.tsv."""
     baseline, _ = _run_epoch_end()
     retained, category_names = _run_epoch_end(retain_probabilities=True)
 
@@ -785,7 +789,7 @@ def test_context_vector_hook_captures_classifier_input_and_is_removed():
 
 
 def test_predict_writes_results_before_optional_outputs(tmp_path):
-    """barbet-predictions.csv must be written even if writing an optional output fails."""
+    """barbet-predictions.tsv must be written even if writing an optional output fails."""
 
     class FailingCheckpoint(MockCheckpoint):
         def save_context_vectors_tsv(self, output_path):
@@ -802,4 +806,4 @@ def test_predict_writes_results_before_optional_outputs(tmp_path):
     with pytest.raises(RuntimeError, match="cannot write context vectors"):
         barbet.predict(input=[input_file], output_dir=output_dir, context_vector_file="ctx.tsv")
 
-    assert (output_dir / "barbet-predictions.csv").exists()
+    assert (output_dir / "barbet-predictions.tsv").exists()

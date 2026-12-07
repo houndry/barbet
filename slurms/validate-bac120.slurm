@@ -51,7 +51,7 @@ RUN_NAME=${DOMAIN}-stack-esm${ESM_LAYERS}.td-b4f${FEATURES}l2g2lr0.0002ep70a512s
 VERSION=$(ls -r1 --color=never outputs/$RUN_NAME/lightning_logs)
 CHECKPOINT=$(ls -1 --color=never outputs/$RUN_NAME/lightning_logs/$VERSION/checkpoints/weights* )
 for REPEATS in $(seq 1 $MAX_REPEATS); do    
-    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.csv
+    OUTPUT=validation/$DOMAIN/validation-${DOMAIN}-esm${ESM_LAYERS}-f${FEATURES}-rep${REPEATS}.tsv
     if [ ! -s "$OUTPUT" ]; then
         barbet-tools predict-memmap \
                 --checkpoint $CHECKPOINT \
@@ -61,7 +61,7 @@ for REPEATS in $(seq 1 $MAX_REPEATS); do
                 --genomes $GENOMES \
                 --repeats $REPEATS \
                 --num-workers 4 \
-                --output-csv $OUTPUT
+                --output-tsv $OUTPUT
     fi
 done
 

@@ -51,6 +51,21 @@ If you want to train the large Barbet model, you can use the following command:
 Checkpoint-based Training
 ================================
 
+Local standard models
+---------------------
+
+The standard Barbet models and GTDB marker databases can be pre-downloaded:
+
+.. code-block:: bash
+
+    pixi run bash scripts/download-models.sh
+
+They are written to ``$BARBET_MODELS_DIR`` (or ``models/`` in the repository when
+that variable is unset). Set ``BARBET_MODELS_DIR`` to the directory containing
+the files and Barbet uses them automatically when it selects a standard
+checkpoint or a marker database, instead of downloading from figshare or GTDB.
+Any file missing from that directory is fetched from the published URL as usual.
+
 Training from a pretrained Barbet model
 ---------------------------------------
 

@@ -1,3 +1,4 @@
+import os
 import sys
 import logging
 from typing import TYPE_CHECKING
@@ -80,6 +81,41 @@ console = Console()
 # Use in-process loading by default on macOS; users can opt back in with the
 # dataloader-workers/num-workers option.
 DEFAULT_DATALOADER_WORKERS = 0 if sys.platform == "darwin" else 4
+
+
+# Standard checkpoints, as distributed on figshare:
+# https://figshare.unimelb.edu.au/articles/dataset/Trained_weights_for_Barbet/
+# DOI: https://doi.org/10.26188/29578964
+STANDARD_CHECKPOINTS = {
+    "barbet-ar53-ESM12-base.ckpt": "https://figshare.unimelb.edu.au/ndownloader/files/56332157",
+    "barbet-ar53-ESM12-large.ckpt": "https://figshare.unimelb.edu.au/ndownloader/files/56332160",
+    "barbet-bac120-ESM6-base.ckpt": "https://figshare.unimelb.edu.au/ndownloader/files/56307671",
+    "barbet-bac120-ESM6-large.ckpt": "https://figshare.unimelb.edu.au/ndownloader/files/56307647",
+}
+
+
+def _standard_checkpoint_filename(domain: str, large: bool) -> str:
+    esm = "ESM12" if domain == "ar53" else "ESM6"
+    size = "large" if large else "base"
+    return f"barbet-{domain}-{esm}-{size}.ckpt"
+
+
+def _models_dir() -> Path | None:
+    """Directory of pre-downloaded standard files, from ``$BARBET_MODELS_DIR``."""
+    models_dir = os.environ.get("BARBET_MODELS_DIR")
+    if not models_dir:
+        return None
+    path = Path(models_dir).expanduser()
+    return path if path.is_dir() else None
+
+
+def _models_dir_file(filename: str) -> Path | None:
+    """A pre-downloaded standard file from the models directory, if present."""
+    models_dir = _models_dir()
+    if models_dir is None:
+        return None
+    candidate = models_dir / filename
+    return candidate if candidate.is_file() else None
 
 
 def _validate_domain_flags(archaea: bool, bacteria: bool) -> None:
@@ -502,8 +538,8 @@ class Barbet(TorchApp):
             param_decls=["--output-dir", "-o"],
             help="A path to the output directory.",
         ),
-        output_csv: Path = Param(
-            default=None, help="A path to output the results as a CSV."
+        output_tsv: Path = Param(
+            default=None, help="A path to output the results as a TSV file."
         ),
         rm_intermediate: bool = Param(
             default=False,
@@ -678,11 +714,11 @@ class Barbet(TorchApp):
             )
 
         # Check if output directory exists
-        output_csv = output_csv or self.output_dir / "barbet-predictions.csv"
-        output_csv = Path(output_csv)
-        output_csv.parent.mkdir(exist_ok=True, parents=True)
+        output_tsv = output_tsv or self.output_dir / "barbet-predictions.tsv"
+        output_tsv = Path(output_tsv)
+        output_tsv.parent.mkdir(exist_ok=True, parents=True)
         self.logger.info(
-            f"Writing results for {len(files)} genome{'s' if len(files) > 1 else ''} to '{output_csv}'"
+            f"Writing results for {len(files)} genome{'s' if len(files) > 1 else ''} to '{output_tsv}'"
         )
 
         results_dir = self.output_dir / "results"
@@ -697,8 +733,8 @@ class Barbet(TorchApp):
             out_dir=str(results_dir),
             cpus=cpus,
             force=True,
-            pfam_db=self.process_location(pfam_db),
-            tigr_db=self.process_location(tigr_db),
+            pfam_db=self.process_location(_models_dir_file("Pfam-A.hmm") or pfam_db),
+            tigr_db=self.process_location(_models_dir_file("tigrfam.hmm") or tigr_db),
             translation_tables=translation_tables if translation_tables else None,
         )
         extract_markers_time = time.perf_counter() - start_time_markers
@@ -796,7 +832,7 @@ class Barbet(TorchApp):
             )
             names = [stack.genome for stack in self.prediction_dataset.stacks]
             # Top-N predictions need the full probability matrix to be retained after
-            # inference; this does not change how barbet-predictions.csv is calculated.
+            # inference; this does not change how barbet-predictions.tsv is calculated.
             save_ctx = bool(context_vector_file)
             if global_predictions and not output_predictions:
                 self.logger.warning(
@@ -812,9 +848,9 @@ class Barbet(TorchApp):
             total_df = module.results_df
 
             # Write the main results before the optional outputs so that they are kept if one of these fails
-            if output_csv:
-                total_df.write_csv(output_csv)
-                self.logger.info(f"Saved to: '{output_csv}'")
+            if output_tsv:
+                total_df.write_csv(output_tsv, separator="\t")
+                self.logger.info(f"Saved to: '{output_tsv}'")
 
             if output_predictions:
                 out_pred_path = resolve_output_path(
@@ -871,8 +907,8 @@ class Barbet(TorchApp):
     )
     def predict_memmap(
         self,
-        output_csv: Path = Param(
-            default=None, help="A path to output the results as a CSV."
+        output_tsv: Path = Param(
+            default=None, help="A path to output the results as a TSV file."
         ),
         treedict: Path = Param(
             None, help="A path to a TreeDict with the ground truth lineage."
@@ -937,10 +973,10 @@ class Barbet(TorchApp):
                     .alias(f"{rank}_true")
                 )
 
-        self.logger.info(f"Writing to '{output_csv}'")
-        output_csv = Path(output_csv)
-        output_csv.parent.mkdir(exist_ok=True, parents=True)
-        results_df.write_csv(output_csv)
+        self.logger.info(f"Writing to '{output_tsv}'")
+        output_tsv = Path(output_tsv)
+        output_tsv.parent.mkdir(exist_ok=True, parents=True)
+        results_df.write_csv(output_tsv, separator="\t")
 
         if context_vector_file:
             out_ctx_path = resolve_output_path(
@@ -1078,23 +1114,12 @@ class Barbet(TorchApp):
             else getattr(self, "_prediction_domain", "bac120")
         )
 
-        # Weights are here: https://figshare.unimelb.edu.au/articles/dataset/Trained_weights_for_Barbet/
-        # DOI: https://doi.org/10.26188/29578964
+        filename = _standard_checkpoint_filename(domain, large)
+        local = _models_dir_file(filename)
+        if local is not None:
+            return str(local)
 
-        if domain == "ar53":
-            if large:
-                # barbet-ar53-ESM12-large.ckpt
-                return "https://figshare.unimelb.edu.au/ndownloader/files/56332160"
-
-            # barbet-ar53-ESM12-base.ckpt
-            return "https://figshare.unimelb.edu.au/ndownloader/files/56332157"
-
-        if large:
-            # barbet-bac120-ESM6-large.ckpt
-            return "https://figshare.unimelb.edu.au/ndownloader/files/56307647"
-
-        # barbet-bac120-ESM6-base.ckpt
-        return "https://figshare.unimelb.edu.au/ndownloader/files/56307671"
+        return STANDARD_CHECKPOINTS[filename]
 
     def transfer_pretrained_weights(
         self,
