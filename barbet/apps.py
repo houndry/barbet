@@ -134,6 +134,43 @@ def _matched_marker_ids(marker_paths) -> set[str]:
     return {Path(path).stem.rsplit(".", 1)[0] for path in marker_paths}
 
 
+# Warn when a genome matches less than this percentage of the selected marker
+# set. Predictions with very few markers are unreliable.
+MIN_MARKER_PERCENTAGE = 10.0
+
+
+def _marker_gene_warning(
+    genome_id: str,
+    markers: Mapping,
+    domain: str,
+) -> str | None:
+    """A warning message if too few markers of the selected domain were found."""
+    from barbet.markers import AR53_MARKERS, BAC120_MARKERS
+
+    if domain == "ar53":
+        marker_set = AR53_MARKERS
+        domain_name = "archaeal"
+    else:
+        marker_set = BAC120_MARKERS
+        domain_name = "bacterial"
+
+    matched = len(_matched_marker_ids(markers.get(domain, [])))
+    total = len(marker_set)
+    percentage = 100.0 * matched / total
+
+    if matched == 0:
+        return (
+            f"No {domain_name} marker genes were found for '{genome_id}'. "
+            "Classification will likely be unreliable or skipped."
+        )
+    if percentage < MIN_MARKER_PERCENTAGE:
+        return (
+            f"Only {matched}/{total} ({percentage:.1f}%) {domain_name} marker "
+            f"genes were found for '{genome_id}'; classification may be unreliable."
+        )
+    return None
+
+
 def _detect_domain_from_markers(markers: Mapping) -> str:
     """
     Infer ``bac120`` or ``ar53`` from the matched marker genes.
@@ -764,17 +801,20 @@ class Barbet(TorchApp):
 
         # Load the model
         module = self.load_checkpoint(**kwargs)
-        if not checkpoint_override:
-            model_domain = (
-                "ar53"
-                if module.hparams.classification_tree.name == "d__Archaea"
-                else "bac120"
+        model_domain = (
+            "ar53"
+            if module.hparams.classification_tree.name == "d__Archaea"
+            else "bac120"
+        )
+        if not checkpoint_override and model_domain != self._prediction_domain:
+            raise ValueError(
+                f"Checkpoint domain '{model_domain}' does not match the "
+                f"detected domain '{self._prediction_domain}'."
             )
-            if model_domain != self._prediction_domain:
-                raise ValueError(
-                    f"Checkpoint domain '{model_domain}' does not match the "
-                    f"detected domain '{self._prediction_domain}'."
-                )
+        for genome_id, markers in markers_gene_map.items():
+            warning = _marker_gene_warning(genome_id, markers, model_domain)
+            if warning:
+                self.logger.warning(warning)
         trainer = self.prediction_trainer(module, **kwargs)
 
         # Make predictions for each file

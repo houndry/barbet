@@ -62,7 +62,7 @@ Or using the large model:
 
 The predicted lineage and the probability at each rank are written as tab-separated values to ``barbet-predictions.tsv`` in the output directory.
 
-By default, Barbet infers whether the input is bacterial or archaeal from the fraction of GTDB marker genes matched in each marker set, and selects the corresponding model. Use ``--bacteria`` or ``--archaea`` to override this choice. Inputs containing both domains should be run separately.
+By default, Barbet infers whether the input is bacterial or archaeal from the fraction of GTDB marker genes matched in each marker set, and selects the corresponding model. Use ``--bacteria`` or ``--archaea`` to override this choice. Inputs containing both domains should be run separately. Barbet warns when a genome matches less than 10% of the selected marker set, because predictions from so few markers may be unreliable.
 
 
 Additional outputs

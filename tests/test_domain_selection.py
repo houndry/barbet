@@ -3,6 +3,7 @@ import pytest
 from barbet.apps import (
     Barbet,
     _detect_domain_from_markers,
+    _marker_gene_warning,
     _resolve_auto_domain,
     _validate_domain_flags,
 )
@@ -281,3 +282,31 @@ def test_download_models_skips_cached_esm(tmp_path, monkeypatch):
 
     app = Barbet()
     app.download_models(models_dir=str(tmp_path), esm_layers="6")
+
+
+def test_marker_warning_is_silent_with_enough_markers():
+    assert _marker_gene_warning("g", make_markers(n_bacteria=20), "bac120") is None
+    assert _marker_gene_warning("g", make_markers(n_archaea=10), "ar53") is None
+
+
+def test_marker_warning_for_sparse_bacterial_markers():
+    warning = _marker_gene_warning("g", make_markers(n_bacteria=5), "bac120")
+    assert "Only 5/120 (4.2%) bacterial marker genes" in warning
+    assert "may be unreliable" in warning
+
+
+def test_marker_warning_for_sparse_archaeal_markers():
+    warning = _marker_gene_warning("g", make_markers(n_archaea=3), "ar53")
+    assert "Only 3/53 (5.7%) archaeal marker genes" in warning
+
+
+def test_marker_warning_for_no_markers():
+    warning = _marker_gene_warning("g", make_markers(), "bac120")
+    assert "No bacterial marker genes" in warning
+    assert "unreliable or skipped" in warning
+
+
+def test_marker_warning_boundary():
+    # 12/120 is exactly 10%, so no warning; 11/120 is below the threshold.
+    assert _marker_gene_warning("g", make_markers(n_bacteria=12), "bac120") is None
+    assert _marker_gene_warning("g", make_markers(n_bacteria=11), "bac120") is not None
