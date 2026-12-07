@@ -105,7 +105,7 @@ build = { features = ["py312", "build"] }
 [tool.pixi.tasks]
 test = "pytest"
 test-cov = "coverage run -m pytest"
-coverage = "coverage report --precision 2"
+coverage-report = "coverage report --precision 2"
 format = "black ."
 lint = "black --check ."
 docs = "sphinx-build -E -b html docs docs/_build/html"
