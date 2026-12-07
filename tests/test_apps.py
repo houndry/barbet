@@ -190,7 +190,7 @@ def test_cli_help_flag():
     assert "-h" in barbet.tools_app.info.context_settings["help_option_names"]
 
 
-def test_predict_output_predictions(tmp_path):
+def test_predict_top_predictions_file(tmp_path):
     barbet = Barbet()
     barbet.load_checkpoint = lambda *args, **kwargs: MockCheckpoint()
     barbet.prediction_trainer = lambda *args, **kwargs: MockPredictionTrainer()
@@ -203,7 +203,7 @@ def test_predict_output_predictions(tmp_path):
     results = barbet.predict(
         input=[data_file],
         output_dir=output_dir,
-        output_predictions=out_preds_tsv,
+        top_predictions_file=out_preds_tsv,
         num_predictions=2,
     )
 
@@ -216,7 +216,7 @@ def test_predict_output_predictions(tmp_path):
     assert "B" not in results.columns
 
 
-def test_predict_output_predictions_less_than_n(tmp_path):
+def test_predict_top_predictions_file_less_than_n(tmp_path):
     barbet = Barbet()
     barbet.load_checkpoint = lambda *args, **kwargs: MockCheckpoint()
     barbet.prediction_trainer = lambda *args, **kwargs: MockPredictionTrainer()
@@ -229,7 +229,7 @@ def test_predict_output_predictions_less_than_n(tmp_path):
     barbet.predict(
         input=[data_file],
         output_dir=output_dir,
-        output_predictions=out_preds_tsv,
+        top_predictions_file=out_preds_tsv,
         num_predictions=10,
     )
 
@@ -538,7 +538,7 @@ def test_generate_top_predictions_global_mode_ranks_only_children(tmp_path):
     assert class_df["in_predicted_lineage"].to_list() == [False, True, False]
 
 
-def test_predict_context_vector_file(tmp_path):
+def test_predict_context_vectors_file(tmp_path):
     barbet = Barbet()
     barbet.load_checkpoint = lambda *args, **kwargs: MockCheckpoint()
     barbet.prediction_trainer = lambda *args, **kwargs: MockPredictionTrainer()
@@ -551,7 +551,7 @@ def test_predict_context_vector_file(tmp_path):
     results = barbet.predict(
         input=[input_file],
         output_dir=output_dir,
-        context_vector_file=out_ctx_tsv,
+        context_vectors_file=out_ctx_tsv,
     )
 
     assert out_ctx_tsv.exists()
@@ -565,7 +565,7 @@ def test_predict_context_vector_file(tmp_path):
     assert all(v == 0.5 for v in vec_vals)
 
 
-def test_predict_context_vector_file_gz(tmp_path):
+def test_predict_context_vectors_file_gz(tmp_path):
     import gzip
 
     barbet = Barbet()
@@ -580,7 +580,7 @@ def test_predict_context_vector_file_gz(tmp_path):
     results = barbet.predict(
         input=[input_file],
         output_dir=output_dir,
-        context_vector_file=out_ctx_tsv_gz,
+        context_vectors_file=out_ctx_tsv_gz,
     )
 
     assert out_ctx_tsv_gz.exists()
@@ -686,7 +686,7 @@ def test_save_probabilities_includes_node_columns():
 
 
 def test_retain_probabilities_does_not_change_results():
-    """retain_probabilities (used by --output-predictions) keeps the probability matrix
+    """retain_probabilities (used by --top-predictions-file) keeps the probability matrix
     without changing barbet-predictions.tsv."""
     baseline, _ = _run_epoch_end()
     retained, category_names = _run_epoch_end(retain_probabilities=True)
@@ -804,6 +804,6 @@ def test_predict_writes_results_before_optional_outputs(tmp_path):
     input_file.write_bytes((TEST_DATA_DIR / "MAG-GUT41.fa.gz").read_bytes())
 
     with pytest.raises(RuntimeError, match="cannot write context vectors"):
-        barbet.predict(input=[input_file], output_dir=output_dir, context_vector_file="ctx.tsv")
+        barbet.predict(input=[input_file], output_dir=output_dir, context_vectors_file="ctx.tsv")
 
     assert (output_dir / "barbet-predictions.tsv").exists()

@@ -75,7 +75,7 @@ To also write the top N taxa at each rank for each genome:
 
 .. code-block:: bash
 
-    barbet --input genomes/ --output-dir outputs --output-predictions top-predictions.tsv --num-predictions 5
+    barbet --input genomes/ --output-dir outputs --top-predictions-file top-predictions.tsv --num-predictions 5
 
 By default the alternatives at each rank are the children of the top prediction at the rank above.
 The TSV has the columns ``name``, ``rank``, ``taxon``, ``probability`` and ``prediction_number``,
@@ -96,7 +96,7 @@ To write the mean-pooled context vector for each genome (the input to the classi
 
 .. code-block:: bash
 
-    barbet --input genomes/ --output-dir outputs --context-vector-file context-vectors.tsv.gz
+    barbet --input genomes/ --output-dir outputs --context-vectors-file context-vectors.tsv.gz
 
 The TSV has the columns ``name`` and ``context_vector`` (comma-separated values) and is gzipped if the path ends in ``.gz``.
 

@@ -556,7 +556,7 @@ class Barbet(TorchApp):
             default="https://data.ace.uq.edu.au/public/gtdbtk/release95/markers/tigrfam/tigrfam.hmm",
             help="The TIGRFAM database to use.",
         ),
-        output_predictions: Path = Param(
+        top_predictions_file: Path = Param(
             default="barbet-top-predictions.tsv",
             help=(
                 "A path to output the top N predictions per rank as a TSV file. "
@@ -577,7 +577,7 @@ class Barbet(TorchApp):
                 "and in_predicted_lineage."
             ),
         ),
-        context_vector_file: Path = Param(
+        context_vectors_file: Path = Param(
             default=None,
             help=(
                 "A path to output the N-dimensional mean-pooled context vectors per genome as a TSV file "
@@ -833,15 +833,15 @@ class Barbet(TorchApp):
             names = [stack.genome for stack in self.prediction_dataset.stacks]
             # Top-N predictions need the full probability matrix to be retained after
             # inference; this does not change how barbet-predictions.tsv is calculated.
-            save_ctx = bool(context_vector_file)
-            if global_predictions and not output_predictions:
+            save_ctx = bool(context_vectors_file)
+            if global_predictions and not top_predictions_file:
                 self.logger.warning(
-                    "--global-predictions has no effect without --output-predictions."
+                    "--global-predictions has no effect without --top-predictions-file."
                 )
             module.setup_prediction(
                 self,
                 names,
-                retain_probabilities=bool(output_predictions),
+                retain_probabilities=bool(top_predictions_file),
                 save_context_vectors=save_ctx,
             )
             trainer.predict(module, dataloaders=combined_dataloader)
@@ -852,9 +852,9 @@ class Barbet(TorchApp):
                 total_df.write_csv(predictions_file, separator="\t")
                 self.logger.info(f"Saved to: '{predictions_file}'")
 
-            if output_predictions:
+            if top_predictions_file:
                 out_pred_path = resolve_output_path(
-                    output_predictions, self.output_dir, "barbet-top-predictions.tsv"
+                    top_predictions_file, self.output_dir, "barbet-top-predictions.tsv"
                 )
                 top_preds_df = module.generate_top_predictions(
                     self,
@@ -864,9 +864,9 @@ class Barbet(TorchApp):
                 top_preds_df.write_csv(out_pred_path, separator="\t")
                 self.logger.info(f"Saved top predictions to: '{out_pred_path}'")
 
-            if context_vector_file:
+            if context_vectors_file:
                 out_ctx_path = resolve_output_path(
-                    context_vector_file, self.output_dir, "barbet-context-vectors.tsv"
+                    context_vectors_file, self.output_dir, "barbet-context-vectors.tsv"
                 )
                 module.save_context_vectors_tsv(out_ctx_path)
                 self.logger.info(f"Saved context vectors to: '{out_ctx_path}'")
@@ -917,7 +917,7 @@ class Barbet(TorchApp):
             default=False,
             help="If True, include probabilities for all the nodes in the taxonomic tree.",
         ),
-        context_vector_file: Path = Param(
+        context_vectors_file: Path = Param(
             default=None,
             help=(
                 "A path to output the N-dimensional mean-pooled context vectors per genome as a TSV file "
@@ -933,7 +933,7 @@ class Barbet(TorchApp):
         trainer = self.prediction_trainer(module, **kwargs)
         prediction_dataloader = self.prediction_dataloader_memmap(module, **kwargs)
 
-        save_ctx = bool(context_vector_file)
+        save_ctx = bool(context_vectors_file)
         module.setup_prediction(
             self,
             [stack.genome for stack in self.prediction_dataset.stacks],
@@ -978,9 +978,9 @@ class Barbet(TorchApp):
         predictions_file.parent.mkdir(exist_ok=True, parents=True)
         results_df.write_csv(predictions_file, separator="\t")
 
-        if context_vector_file:
+        if context_vectors_file:
             out_ctx_path = resolve_output_path(
-                context_vector_file,
+                context_vectors_file,
                 getattr(self, "output_dir", Path("output")),
                 "barbet-context-vectors.tsv",
             )
