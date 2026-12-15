@@ -477,6 +477,10 @@ class Barbet(TorchApp):
             DEFAULT_DATALOADER_WORKERS,
             help="The number of workers to use for the dataloader.",
         ),
+        embedding_batch_size: str = Param(
+            "auto",
+            help="Maximum number of marker sequences to embed per ESM forward pass. 'auto' selects a device/model default; sequences are grouped by length.",
+        ),
         repeats: int = Param(
             2,
             help="The minimum number of times to use each protein embedding in the prediction.",
@@ -515,6 +519,52 @@ class Barbet(TorchApp):
         )
 
         embedding_model = module.hparams.embedding_model
+        from barbet.embedding import resolve_embedding_batch_size
+
+        embedding_batch_size = resolve_embedding_batch_size(
+            embedding_batch_size, layers=getattr(embedding_model, "layers", None)
+        )
+        self.logger.info(f"Embedding batch size: {embedding_batch_size}")
+        pending = []
+
+        def flush_embeddings():
+            nonlocal embedding_batch_size
+            if not pending:
+                return
+
+            seqs = [seq for _, seq in pending]
+            try:
+                vectors = embedding_model.__call_batch__(seqs)
+                if len(vectors) != len(seqs):
+                    raise RuntimeError(
+                        f"Expected {len(seqs)} embeddings, got {len(vectors)}"
+                    )
+            except Exception as err:
+                self.logger.warning(
+                    f"Batch embedding failed for {len(seqs)} sequences: {err}"
+                )
+                if embedding_batch_size > 1:
+                    previous_batch_size = embedding_batch_size
+                    embedding_batch_size = max(1, len(seqs) // 2)
+                    self.logger.warning(
+                        f"Reducing embedding batch size from "
+                        f"{previous_batch_size} to {embedding_batch_size} "
+                        "after batch failure."
+                    )
+                vectors = [embedding_model(seq) for seq in seqs]
+
+            for (fasta, seq), vector in zip(pending, vectors):
+                if vector is not None and not torch.isnan(vector).any():
+                    vector = vector.cpu().detach().clone().numpy()
+                    embeddings.append(vector)
+
+                    gene_family_id = fasta.stem
+                    accession = f"{genome_path.name}/{gene_family_id}"
+                    accessions.append(accession)
+
+                del vector
+
+            pending.clear()
 
         with Progress(
             TextColumn("{task.description}"),
@@ -528,17 +578,14 @@ class Barbet(TorchApp):
                 # read the fasta file sequence remove the header
                 fasta = Path(fasta)
                 seq = fasta.read_text().split("\n")[1]
-                vector = embedding_model(seq)
-                if vector is not None and not torch.isnan(vector).any():
-                    vector = vector.cpu().detach().clone().numpy()
-                    embeddings.append(vector)
 
-                    gene_family_id = fasta.stem
-                    accession = f"{genome_path.name}/{gene_family_id}"
-                    accessions.append(accession)
+                pending.append((fasta, seq))
+                if len(pending) >= embedding_batch_size:
+                    flush_embeddings()
 
-                del vector
                 progress.advance(task)
+
+            flush_embeddings()
 
         embeddings = np.asarray(embeddings).astype(np.float16)
 

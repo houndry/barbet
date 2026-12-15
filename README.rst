@@ -47,6 +47,11 @@ See the options for making inferences with the command:
     barbet --help
 
 
+Performance
+==================================
+
+``barbet`` uses ``--cpus`` to control PyTorch thread count and ``--embedding-batch-size`` to control the maximum number of marker sequences embedded in each ESM forward pass. The default is ``auto``: no CUDA uses 1; CUDA uses 16 for ESM6/12/30, 8 for ESM33, 2 for ESM36, and 1 for ESM48. Sequences are grouped by length to limit padding. Use ``--embedding-batch-size 1`` to disable batching, or set a positive integer to override the automatic choice.
+
 Run
 ==================================
 

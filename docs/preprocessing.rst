@@ -36,7 +36,8 @@ The next step in preprocessing is to build embedding files for each gene family.
         barbet-esm build-gene-array \
             --marker-genes bac120_marker_genes_all.tar.gz \
             --output-dir preprocessed/ \
-            --family-index $INDEX
+            --family-index $INDEX \
+            --batch-size 16
     done
 
 Each gene family will be saved in a separate file in the ``preprocessed`` directory.
@@ -47,6 +48,8 @@ you will need to change the number of iterations to 53 (i.e. ``seq 0 52``).
 
 By default, it will use the ESM model with 6 layers to build the embeddings. 
 You can choose the number of layers with the ``--layers`` option with one of the following values: 6, 12, 30, 33, 36, or 48.
+The ``--batch-size`` option controls the maximum number of sequences embedded in each ESM forward pass. The default is ``auto``: no CUDA uses 1; CUDA uses 16 for ESM6/12/30, 8 for ESM33, 2 for ESM36, and 1 for ESM48. Sequences are grouped by length to limit padding.
+Use ``--batch-size 1`` to disable batching, or set a positive integer to override the automatic choice. If a batch fails, Barbet halves the effective batch size for subsequent batches and retries the failed batch one sequence at a time.
 
 Final preprocessing step
 =================================

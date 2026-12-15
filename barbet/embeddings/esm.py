@@ -102,35 +102,55 @@ class ESMEmbedding(Embedding):
         self.batch_converter = self.alphabet.get_batch_converter()
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.model = self.model.to(self.device)
+        self.model.eval()
 
     def embed(self, seq:str) -> torch.Tensor:
         """ Takes a protein sequence as a string and returns an embedding tensor per residue. """
+        return self.embed_batch([seq])[0]
+
+    def embed_batch(self, seqs: list[str]) -> list[torch.Tensor]:
+        """ Embeds a batch of sequences in one ESM forward pass. """
+        if not seqs:
+            return []
         if isinstance(self.layers, (str,int)):
             self.layers = ESMLayers.from_value(self.layers)
-        
+
         layers = int(self.layers.value)
 
         # Handle ambiguous AAs
         # https://github.com/facebookresearch/esm/issues/164
-        seq = seq.replace("J", "X")
+        seqs = [seq.replace("J", "X") for seq in seqs]
 
         if not self.model:
             self.load()
 
-        _, _, batch_tokens = self.batch_converter([("marker_id", seq)])
-        batch_tokens = batch_tokens.to(self.device)                
+        _, _, batch_tokens = self.batch_converter(
+            [(str(i), seq) for i, seq in enumerate(seqs)]
+        )
+        batch_tokens = batch_tokens.to(self.device)
         batch_lens = (batch_tokens != self.alphabet.padding_idx).sum(1)
 
-        # Extract per-residue representations (on CPU)
         with torch.no_grad():
-            results = self.model(batch_tokens, repr_layers=[layers], return_contacts=False)
+            results = self.model(
+                batch_tokens, repr_layers=[layers], return_contacts=False
+            )
         token_representations = results["representations"][layers]
 
-        assert len(batch_lens) == 1, f"More than one length found"
-        assert token_representations.size(0) == 1, f"More than one representation found"
+        if token_representations.size(0) != len(seqs):
+            raise RuntimeError(
+                f"Expected {len(seqs)} representations, "
+                f"got {token_representations.size(0)}"
+            )
 
-        # Strip off the beginning-of-sequence and end-of-sequence tokens
-        embedding_tensor = token_representations[0, 1 : batch_lens[0] - 1]
-        assert len(seq) == len(embedding_tensor), f"Embedding representation incorrect length. should be {len(seq)} but is {len(embedding_tensor)}"
+        embeddings = []
+        for index, (seq, length) in enumerate(zip(seqs, batch_lens.tolist())):
+            # Strip off the beginning-of-sequence and end-of-sequence tokens
+            embedding_tensor = token_representations[index, 1 : length - 1]
+            if len(seq) != len(embedding_tensor):
+                raise RuntimeError(
+                    "Embedding representation incorrect length. "
+                    f"should be {len(seq)} but is {len(embedding_tensor)}"
+                )
+            embeddings.append(embedding_tensor)
 
-        return embedding_tensor
+        return embeddings

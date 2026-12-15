@@ -36,6 +36,59 @@ def _open(path, mode='rt', **kwargs):
     return open(path, mode, **kwargs)
 
 
+def resolve_embedding_batch_size(
+    requested: int | str,
+    layers: int | str | None = None,
+    cuda: bool | None = None,
+) -> int:
+    """
+    Resolve an explicit or automatic embedding batch size.
+
+    Automatic sizing is a device/model heuristic, not a memory probe. It keeps
+    batching off on CPU/MPS where it is often slower, and uses conservative
+    values for the larger ESM models on CUDA.
+    """
+    if isinstance(requested, str) and requested.strip().lower() == "auto":
+        if cuda is None:
+            cuda = torch.cuda.is_available()
+        if not cuda:
+            return 1
+
+        layer_count = None
+        if layers is not None:
+            try:
+                layer_count = int(layers)
+            except (TypeError, ValueError):
+                try:
+                    layer_count = int(str(layers))
+                except (TypeError, ValueError):
+                    layer_count = None
+
+        return {
+            6: 16,
+            12: 16,
+            30: 16,
+            33: 8,
+            36: 2,
+            48: 1,
+        }.get(layer_count, 1)
+
+    try:
+        batch_size = int(requested)
+    except (TypeError, ValueError) as err:
+        raise ValueError(
+            "Embedding batch size must be 'auto' or a positive integer, "
+            f"not {requested!r}."
+        ) from err
+
+    if batch_size < 1:
+        raise ValueError(
+            "Embedding batch size must be 'auto' or a positive integer, "
+            f"not {requested!r}."
+        )
+    return batch_size
+
+
 def set_validation_rank_to_treedict(
     treedict:TreeDict,
     validation_rank:str="species",
@@ -172,11 +225,59 @@ class Embedding(CLIApp, ABC):
         """ Takes a protein sequence as a string and returns an embedding vector. """
         raise NotImplementedError
 
+    def embed_batch(self, seqs: list[str]) -> list[torch.Tensor]:
+        """
+        Embeds a batch of sequences and returns per-residue tensors.
+
+        Subclasses can override this to run a single batched forward pass.
+        """
+        return [self.embed(seq) for seq in seqs]
+
     def reduce(self, tensor:torch.Tensor) -> torch.Tensor:
         if tensor.ndim == 2:
             tensor = tensor.mean(dim=0)
         assert tensor.ndim == 1
         return tensor
+
+    def __call_batch__(self, seqs: list[str]) -> list[torch.Tensor]:
+        """
+        Embeds a batch of sequences and returns one reduced vector per sequence.
+
+        Sequences longer than ``max_length`` use the windowed path individually.
+        The remaining sequences are sorted by length and split into groups where
+        the longest sequence is at most 1.5x the shortest, which limits padding.
+        """
+        results: list[torch.Tensor|None] = [None] * len(seqs)
+        batch_indices = []
+        for index, seq in enumerate(seqs):
+            if self.max_length and len(seq) > self.max_length:
+                results[index] = self(seq)
+            else:
+                batch_indices.append(index)
+
+        if batch_indices:
+            batch_indices.sort(key=lambda index: len(seqs[index]))
+            groups = []
+            group = []
+            for index in batch_indices:
+                if group and len(seqs[index]) > 1.5 * len(seqs[group[0]]):
+                    groups.append(group)
+                    group = []
+                group.append(index)
+            if group:
+                groups.append(group)
+
+            for group in groups:
+                tensors = self.embed_batch([seqs[index] for index in group])
+                if len(tensors) != len(group):
+                    raise RuntimeError(
+                        "embed_batch returned "
+                        f"{len(tensors)} tensors for {len(group)} sequences"
+                    )
+                for index, tensor in zip(group, tensors):
+                    results[index] = self.reduce(tensor)
+
+        return results
 
     def __call__(self, seq:str) -> torch.Tensor:
         """ Takes a protein sequence as a string and returns an embedding vector. """
@@ -269,10 +370,14 @@ class Embedding(CLIApp, ABC):
         output_dir:Path=typer.Option(default=..., help="A directory to store the output which includes the memmap array, the listing of accessions and an error log."),
         flush_every:int=typer.Option(default=5_000, help="An interval to flush the memmap array as it is generated."),
         max_length:int=None,
+        batch_size:str=typer.Option(default="auto", help="Maximum number of sequences to embed per ESM forward pass. 'auto' selects a device/model default; sequences are grouped by length. Use 1 to disable batching."),
         **kwargs,
     ):
         self.max_length = max_length
         self.setup(**kwargs)
+        batch_size = resolve_embedding_batch_size(
+            batch_size, layers=getattr(self, "layers", None)
+        )
 
         assert marker_genes is not None
         assert family_index is not None
@@ -287,12 +392,86 @@ class Embedding(CLIApp, ABC):
         accessions_wip = output_dir / f"{family_index}-accessions-wip.txt"
 
         accessions = []
-        
+        size = None
+        pending = []
+        print(f"Embedding batch size: {batch_size}")
+
+        def write_vector(key, seq, vector):
+            nonlocal memmap_wip_array, size
+            if vector is None:
+                message = f"{key} ({len(seq)}): Embedding is None"
+                print(message, file=error_file)
+                print(message)
+                return
+
+            if torch.isnan(vector).any():
+                message = f"{key} ({len(seq)}): Embedding contains NaN"
+                print(message, file=error_file)
+                print(message)
+                return
+
+            if memmap_wip_array is None:
+                size = len(vector)
+                shape = (total, size)
+                memmap_wip_array = np.memmap(
+                    memmap_wip_path, dtype=dtype, mode="w+", shape=shape
+                )
+
+            index = len(accessions)
+            memmap_wip_array[index, :] = vector.cpu().half().numpy()
+            if index % flush_every == 0:
+                memmap_wip_array.flush()
+
+            accessions.append(key)
+            print(key, file=accessions_wip_file)
+
+        def flush_batch():
+            nonlocal pending, batch_size
+            if not pending:
+                return
+
+            keys = [key for key, _ in pending]
+            seqs = [seq for _, seq in pending]
+
+            try:
+                vectors = self.__call_batch__(seqs)
+                if len(vectors) != len(seqs):
+                    raise RuntimeError(
+                        f"Expected {len(seqs)} embeddings, got {len(vectors)}"
+                    )
+            except Exception as err:
+                message = f"Batch embedding failed for {len(seqs)} sequences: {err}"
+                print(message, file=error_file)
+                print(message)
+                if batch_size > 1:
+                    previous_batch_size = batch_size
+                    batch_size = max(1, len(seqs) // 2)
+                    message = (
+                        f"Reducing embedding batch size from {previous_batch_size} "
+                        f"to {batch_size} after batch failure."
+                    )
+                    print(message, file=error_file)
+                    print(message)
+                vectors = []
+                for key, seq in zip(keys, seqs):
+                    try:
+                        vectors.append(self(seq))
+                    except Exception as individual_err:
+                        message = f"{key} ({len(seq)}): {individual_err}"
+                        print(message, file=error_file)
+                        print(message)
+                        vectors.append(None)
+
+            for key, seq, vector in zip(keys, seqs, vectors):
+                write_vector(key, seq, vector)
+
+            pending = []
+
         print(f"Loading {marker_genes} file.")
         with tarfile.open(marker_genes, "r:gz") as tar, open(error, "w") as error_file, open(accessions_wip, "w") as accessions_wip_file:
             members = [member for member in tar.getmembers() if member.isfile() and member.name.endswith(".faa")]
             prefix_length = len(os.path.commonprefix([Path(member.name).with_suffix("").name for member in members]))
-            
+
             member = members[family_index]
             print(f"Processing file {family_index} in {marker_genes}")
 
@@ -304,44 +483,21 @@ class Embedding(CLIApp, ABC):
             total = sum(1 for _ in SeqIO.parse(fasta_io, "fasta"))
             fasta_io.seek(0)
             print(marker_id, total)
-    
+
             for record in track(SeqIO.parse(fasta_io, "fasta"), total=total):
-            # for record in SeqIO.parse(fasta_io, "fasta"):
                 species_accession = record.id
-                                
+
                 key = get_key(species_accession, marker_id)
+                seq = str(record.seq).replace("-", "").replace("*", "")
 
-                seq = str(record.seq).replace("-","").replace("*","")
-                try:
-                    vector = self(seq)
-                except Exception as err:
-                    print(f"{key} ({len(seq)}): {err}", file=error_file)
-                    print(f"{key} ({len(seq)}): {err}")
-                    continue
+                pending.append((key, seq))
+                if len(pending) >= batch_size:
+                    flush_batch()
 
-                if vector is None:
-                    print(f"{key} ({len(seq)}): Embedding is None", file=error_file)
-                    print(f"{key} ({len(seq)}): Embedding is None")
-                    continue
+            flush_batch()
 
-                if torch.isnan(vector).any():
-                    print(f"{key} ({len(seq)}): Embedding contains NaN", file=error_file)
-                    print(f"{key} ({len(seq)}): Embedding contains NaN")
-                    continue
-
-                if memmap_wip_array is None:
-                    size = len(vector)
-                    shape = (total,size)
-                    memmap_wip_array = np.memmap(memmap_wip_path, dtype=dtype, mode='w+', shape=shape)
-
-                index = len(accessions)
-                memmap_wip_array[index,:] = vector.cpu().half().numpy()
-                if index % flush_every == 0:
-                    memmap_wip_array.flush()
-                
-                accessions.append(key)
-                print(key, file=accessions_wip_file)
-                                            
+        if memmap_wip_array is None:
+            raise RuntimeError(f"No embeddings were generated for family {family_index}")
         memmap_wip_array.flush()
 
         accessions_path = output_dir / f"{family_index}.txt"
